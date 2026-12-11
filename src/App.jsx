@@ -3095,7 +3095,7 @@ function App() {
                           {isFuture && <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isCurrent ? 'bg-white/10 text-white' : 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400'}`}>{t.future}</span>}
                         </div>
                         <span className={`text-2xl font-black tracking-tight ${isOverLimit ? 'text-red-400' : (isCurrent ? 'text-indigo-200' : 'text-indigo-600 dark:text-indigo-400')}`}>
-                          {money(item.total, { maximumFractionDigits: 0 })}
+                          {money(item.total)}
                         </span>
                       </div>
 
@@ -3122,7 +3122,7 @@ function App() {
                                 {u.symbol || u.name.charAt(0)}
                               </div>
                               <span className={`text-xs font-bold transition-colors ${isCurrent ? 'text-white' : 'text-gray-600 dark:text-gray-300'}`}>
-                                {money(userMonthTotal, { compact: true })}
+                                {money(userMonthTotal)}
                               </span>
                             </div>
                           )
@@ -3174,7 +3174,7 @@ function App() {
                       <div className="flex flex-col items-center gap-0.5">
                         <span className="text-[11px] uppercase tracking-wider opacity-80">{u.name}</span>
                         <span className={`text-sm ${isSelected ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'}`}>
-                          {money(userMonthTotal, { compact: true })}
+                          {money(userMonthTotal)}
                         </span>
                       </div>
                     </button>
