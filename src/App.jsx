@@ -1,3 +1,4 @@
+import CashAdjustment from './components/CashAdjustment'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from './lib/supabaseClient'
 import { logger } from './lib/logger'
@@ -88,7 +89,13 @@ function App() {
         })
     : []
   const activeAccounts = data.accounts ? data.accounts.filter(a => a.status != 0) : []
-  const activeTransactions = data.transactions ? data.transactions.filter(t => t.status != 0) : []
+  // Only reports see virtual cash accounts. Stored entries have no card FK.
+  const reportAccounts = [...activeAccounts, ...activeUsers.map(user => ({
+    id: 'cash:' + user.id, userId: user.id, name: 'Nakit'
+  }))]
+  const activeTransactions = (data.transactions || []).filter(t => t.status != 0).map(t =>
+    t.type === 'cash' ? { ...t, accountId: 'cash:' + t.id.split(':').slice(3).join(':') } : t
+  )
 
   // Authority Logic
   const isFamilyAdmin = profile?.id === profile?.families?.created_by;
@@ -1133,7 +1140,7 @@ function App() {
 
   const getMonthlyBreakdown = () => {
     const groups = {}
-    const activeAccountIds = new Set(activeAccounts.map(account => account.id))
+    const activeAccountIds = new Set(reportAccounts.map(account => account.id))
     activeTransactions.forEach(t => {
       // Keep period totals in the same account scope as Cash Flow. Transactions
       // belonging to a deactivated card remain in history, but must not inflate
@@ -1195,8 +1202,8 @@ function App() {
   }
 
   const getCashFlowAccountIds = (userId) => {
-    if (userId === 'all') return activeAccounts.map(account => account.id)
-    return activeAccounts.filter(account => account.userId === userId).map(account => account.id)
+    if (userId === 'all') return reportAccounts.map(account => account.id)
+    return reportAccounts.filter(account => account.userId === userId).map(account => account.id)
   }
 
   const getIncomeLogKey = (transaction) => {
@@ -1416,7 +1423,7 @@ function App() {
       .map(item => {
         const dueDate = parseDateKey(item.date)
         const daysLeft = Math.max(Math.round((dueDate - today) / (1000 * 60 * 60 * 24)), 0)
-        const account = activeAccounts.find(acc => acc.id === item.accountId)
+        const account = reportAccounts.find(acc => acc.id === item.accountId)
         const user = activeUsers.find(u => u.id === account?.userId)
         return { ...item, daysLeft, account, user }
       })
@@ -1723,7 +1730,7 @@ function App() {
 
     const monthExpenseTransactions = activeTransactions
       .filter(t => {
-        const matchesUser = extractFilterUser === null || activeAccounts.find(a => a.id === t.accountId)?.userId === extractFilterUser;
+        const matchesUser = extractFilterUser === null || reportAccounts.find(a => a.id === t.accountId)?.userId === extractFilterUser;
         const isMevcutAy = t.date.startsWith(extractMonth);
         const isStatus1 = t.status === 1;
         return matchesUser && isMevcutAy && isStatus1 && isExpenseTransaction(t);
@@ -1757,7 +1764,7 @@ function App() {
 
     const userBreakdown = activeUsers
       .map(user => {
-        const accountIds = activeAccounts.filter(account => account.userId === user.id).map(account => account.id)
+        const accountIds = reportAccounts.filter(account => account.userId === user.id).map(account => account.id)
         const total = transactions
           .filter(item => accountIds.includes(item.accountId))
           .filter(isExpenseTransaction)
@@ -1777,8 +1784,20 @@ function App() {
   }
 
   const monthlyReport = getMonthlyReport()
+  const saveCash = async (owner, amount) => {
+    const id = ['cash', profile?.family_id || 'local', extractMonth, owner].join(':')
+    const today = formatDateKey(getIstanbulToday())
+    const row = {
+      id, accountId: null, type: 'cash', description: 'Nakit gider',
+      date: extractMonth === today.slice(0, 7) ? today : getMonthEndKey(extractMonth),
+      amount, status: amount > 0 ? 1 : 0
+    }
+    const result = await saveTransactionToSupabase(row)
+    if (!result.ok) throw new Error(result.message)
+    setData(prev => ({ ...prev, transactions: [...prev.transactions.filter(t => t.id !== id), row] }))
+  }
   const purchaseExpenses = monthlyReport.transactions.filter(item =>
-    isExpenseTransaction(item) && !getRecurringTransactionLabel(item.type) &&
+    item.type !== 'cash' && isExpenseTransaction(item) && !getRecurringTransactionLabel(item.type) &&
     !/\[(?:tekrar|abonelik):/.test(item.description || '')
   ).sort((a, b) => b.amount - a.amount)
   const installmentSuffix = /\s*\((\d+)\/(\d+)\)\s*$/
@@ -1816,7 +1835,7 @@ function App() {
     filteredTransactions.forEach(t => {
       const date = dateLabel(t.date, { day: '2-digit', month: '2-digit' });
       const amount = formatTransactionAmount(t);
-      const acc = activeAccounts.find(a => a.id === t.accountId)?.name || 'Bilinmiyor';
+      const acc = reportAccounts.find(a => a.id === t.accountId)?.name || 'Bilinmiyor';
       message += `▫️ *${date}* | ${amount}\n`;
       message += `   ${getDisplayDescription(t.description)} (${acc})\n\n`;
     });
@@ -2987,7 +3006,7 @@ function App() {
                   <p className="text-[11px] font-black uppercase tracking-widest text-gray-400">{formatCashFlowDate(dateKey)}</p>
                 </div>
                 {items.map(item => {
-                  const account = activeAccounts.find(acc => acc.id === item.accountId)
+                  const account = reportAccounts.find(acc => acc.id === item.accountId)
                   const isIncome = isIncomeTransaction(item)
                   const categoryMeta = getCategoryMeta(item.category || inferTransactionCategory(item.description, item.type), item.type)
                   return (
@@ -3108,7 +3127,7 @@ function App() {
 
                       <div className="flex flex-wrap gap-1.5 sm:gap-3 justify-center relative z-10">
                         {activeUsers.map(u => {
-                          const userAccs = activeAccounts.filter(a => a.userId === u.id).map(a => a.id);
+                          const userAccs = reportAccounts.filter(a => a.userId === u.id).map(a => a.id);
                           const userMonthTotal = activeTransactions
                             .filter(t => t.status === 1 && t.date.startsWith(item.date) && userAccs.includes(t.accountId))
                             .filter(isExpenseTransaction)
@@ -3154,7 +3173,7 @@ function App() {
               {activeUsers.length > 1 && (
               <div className="flex flex-wrap gap-2 mb-6 transition-colors">
                 {activeUsers.map(u => {
-                  const userAccs = activeAccounts.filter(a => a.userId === u.id).map(a => a.id);
+                  const userAccs = reportAccounts.filter(a => a.userId === u.id).map(a => a.id);
                   const userMonthTotal = activeTransactions
                     .filter(t => t.status === 1 && t.date.startsWith(selectedMonthDetail.monthKey) && userAccs.includes(t.accountId))
                     .filter(isExpenseTransaction)
@@ -3216,7 +3235,7 @@ function App() {
               {/* Transaction List */}
               <div className="space-y-3">
                 {(() => {
-                  const userAccs = activeAccounts.filter(a => a.userId === selectedMonthDetail.selectedUserId).map(a => a.id);
+                  const userAccs = reportAccounts.filter(a => a.userId === selectedMonthDetail.selectedUserId).map(a => a.id);
                   const transactions = activeTransactions
                     .filter(t => t.status === 1 && t.date.startsWith(selectedMonthDetail.monthKey) && userAccs.includes(t.accountId))
                     .filter(isExpenseTransaction)
@@ -3231,7 +3250,7 @@ function App() {
                   }
 
                   return transactions.map(t => {
-                    const account = activeAccounts.find(a => a.id === t.accountId);
+                    const account = reportAccounts.find(a => a.id === t.accountId);
                     const categoryMeta = getCategoryMeta(getStoredTransactionCategory(t), t.type);
                     return (
                       <div key={t.id} className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-gray-100 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
@@ -3255,6 +3274,7 @@ function App() {
                             <span>{dateLabel(t.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                             {t.type === 'taksitli' && <span className="px-2 py-0.5 bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-full font-bold">Taksitli</span>}
                           </div>
+                          {t.type === 'cash' ? <span className="text-xs text-gray-400">Ekstre’den düzenle</span> :
                           <div className="flex items-center gap-1">
                             <button
                               onClick={() => handleEditTransaction(t)}
@@ -3268,7 +3288,7 @@ function App() {
                             >
                               <Trash2 size={16} />
                             </button>
-                          </div>
+                          </div>}
                         </div>
                       </div>
                     )
@@ -3927,7 +3947,7 @@ function App() {
             </div>
             <div className="space-y-3 mb-4">
               {orderedDashboardUsers.map((user, userIndex) => {
-                const userAccountIds = activeAccounts.filter(acc => acc.userId === user.id).map(acc => acc.id)
+                const userAccountIds = reportAccounts.filter(acc => acc.userId === user.id).map(acc => acc.id)
                 const userSpending = activeTransactions
                   .filter(t => t.date.startsWith(currentMonth) && userAccountIds.includes(t.accountId))
                   .filter(isExpenseTransaction)
@@ -4887,7 +4907,7 @@ function App() {
                   </div>
                 </button>
                 {activeUsers.map(u => {
-                  const userAccs = activeAccounts.filter(a => a.userId === u.id).map(a => a.id);
+                  const userAccs = reportAccounts.filter(a => a.userId === u.id).map(a => a.id);
                   const userTotal = activeTransactions
                     .filter(t => t.status === 1 && t.date.startsWith(extractMonth) && userAccs.includes(t.accountId))
                     .filter(isExpenseTransaction)
@@ -4979,6 +4999,11 @@ function App() {
                   </div>
                 </div>
 
+                {activeUsers.length > 0 && (
+                  <CashAdjustment key={[profile?.family_id, extractMonth, extractFilterUser].join(':')}
+                    users={activeUsers} filter={extractFilterUser} report={monthlyReport}
+                    money={money} onSave={saveCash} english={language === 'en'} />
+                )}
                 <div className="space-y-4">
                   {monthlyReport.userBreakdown.length > 0 && (
                     <div>
@@ -5026,7 +5051,7 @@ function App() {
                 {/* Transactions List */}
                 <div className="space-y-3">
                 {monthlyReport.transactions.map(t => {
-                    const account = activeAccounts.find(a => a.id === t.accountId)
+                    const account = reportAccounts.find(a => a.id === t.accountId)
                     const user = activeUsers.find(u => u.id === account?.userId)
                     return (
                       <div key={t.id} className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-gray-100 dark:border-slate-700 print-transaction">
@@ -5057,7 +5082,7 @@ function App() {
                   )}
 
                 {activeTransactions.filter(t => {
-                  const matchesUser = extractFilterUser === null || activeAccounts.find(a => a.id === t.accountId)?.userId === extractFilterUser;
+                  const matchesUser = extractFilterUser === null || reportAccounts.find(a => a.id === t.accountId)?.userId === extractFilterUser;
                   const isMevcutAy = t.date.startsWith(extractMonth);
                   const isStatus1 = t.status === 1;
                   return matchesUser && isMevcutAy && isStatus1 && isExpenseTransaction(t);
@@ -5066,7 +5091,7 @@ function App() {
                       TOPLAM: {money(
                         activeTransactions
                           .filter(t => {
-                            const matchesUser = extractFilterUser === null || activeAccounts.find(a => a.id === t.accountId)?.userId === extractFilterUser;
+                            const matchesUser = extractFilterUser === null || reportAccounts.find(a => a.id === t.accountId)?.userId === extractFilterUser;
                             const isMevcutAy = t.date.startsWith(extractMonth);
                             const isStatus1 = t.status === 1;
                             return matchesUser && isMevcutAy && isStatus1 && isExpenseTransaction(t);
