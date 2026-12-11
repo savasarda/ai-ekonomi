@@ -66,3 +66,14 @@ test('rounding chooses the merchant before a same-value unrelated expense',()=>{
     [{...db,description:'Other',amount:500},{...db,id:'2',description:'Example',amount:500}])
   assert.deepEqual(items.map(i=>[i.action,i.old.id]),[['rounding','2'],['remove','1']])
 })
+
+test('merchant word survives unrelated product and payment processor text',()=>{
+  const rows=[{...bank,description:'SHOPNAME ONLINE SATIS',installment:'2/3'},
+    {...bank,description:'PAY*Example',amount:99}]
+  const old=[{...db,description:'Shopname ayna (2/3)',amount:12.35},
+    {...db,id:'2',description:'Example-Video',date:'2026-12-06',amount:99}]
+  assert.deepEqual(match(rows,old).map(i=>i.action),['rounding','near'])
+})
+test('generic words do not trigger amount correction',()=>{
+  assert.deepEqual(match([{...bank,description:'Bir Market'}],[{...db,description:'Diger Market',amount:12.35}]).map(i=>i.action),['add','remove'])
+})

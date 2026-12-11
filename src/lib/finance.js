@@ -40,6 +40,12 @@ export function report(plan,rows,categories) {
   return lines.join('\n')
 }
 
+const genericWords = new Set(['market','gida','ticaret','odeme','online','satis','magaza','taksit','otomatik','hizmet','turkey','turkiye','sanayi','iyzico','moka','applepay','banka','kart','giyim','alisveris','paytr','mobil'])
+function merchantWords(text) {
+  return (text || '').replace(/\[[^\]]*\]/g,'').split(/[^\p{L}\d]+/u).map(norm)
+    .filter(word=>word.length>=4 && /[a-z]/.test(word) && !genericWords.has(word))
+}
+
 export function reconcile(bank,records,start,end) {
   const remaining = new Set(records)
   const changes = bank.map(row=>{
@@ -49,21 +55,22 @@ export function reconcile(bank,records,start,end) {
     const safe = row.kind==='expense' && valid(row.date) && row.date>=start && row.date<=end &&
       norm(description) && cents(row)>0 && cents(row)<1e11 && Math.abs(cents(row)-row.amount*100)<1e-5 &&
       (!part || (/^\d{1,2}\/\d{1,2}$/.test(part) && n>0 && n<=total))
-    return {action:safe?'add':'review',row:{...row,description},key:norm(description)}
+    return {action:safe?'add':'review',row:{...row,description},key:norm(description),words:merchantWords(description)}
   })
   const pending = ()=>changes.filter(i=>i.action==='add')
   const info = new Map(records.map(r=>[r,{
     part:r.description?.match(/\((\d+\/\d+)\)/)?.[1] || '',
     name:norm(r.description?.replace(/\[[^\]]*\]|\(\d+\/\d+\)/g,'')),
-    time:Date.parse(r.date),value:cents(r)
+    time:Date.parse(r.date),value:cents(r),words:merchantWords(r.description)
   }]))
-  function candidate({row,key},r) {
+  function candidate({row,key,words},r) {
     const {part,name,time,value} = info.get(r)
     if (part!==row.installment || !name || value<=0) return
     const days = Math.abs(time-Date.parse(row.date))/86400000
     if (days>5) return
     const delta = Math.abs(value-cents(row))
-    const similar = name===key || (Math.min(name.length,key.length)>=4 &&
+    const similar = name===key || words.some(w=>info.get(r).words.includes(w)) ||
+      (Math.min(name.length,key.length)>=4 && !genericWords.has(name) && !genericWords.has(key) &&
       (name.includes(key) || key.includes(name)))
     if (!days && !delta && key===name) return 'match'
     if (similar && !delta) return days?'near':'similar'
