@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Sparkles, X, Send, FileCheck2, MessagesSquare } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
-import { cents, money, mutations, reconcile, report } from '../lib/finance'
+import { cents, money, mutations, reconcile, report, remainingDifference } from '../lib/finance'
+import { readBonusPdf } from '../lib/bonusStatement'
 
 const labels = {
-  add:'Yalnız ekstrede · ekle', remove:'Yalnız uygulamada · kaldır', ambiguous:'Birden fazla aday',
+  boundary:'Dönem sınırında olası eşleşme', add:'Yalnız ekstrede · ekle', remove:'Yalnız uygulamada · incele', ambiguous:'Birden fazla aday',
   change:'Tutarı düzelt', rounding:'Kuruş farkı · düzelt', review:'Elle incele',
   group:'Olası toplu kayıt', possible:'Olası eşleşme · aynı gün ve tutar',
   shift:'Olası eşleşme · farklı gün ve açıklama', near:'Yakın tarih',
@@ -72,6 +73,8 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
   const [selected,setSelected] = useState([])
   const [undo,setUndo] = useState(null)
   const [notice,setNotice] = useState('')
+  const difference = preview ? remainingDifference(preview,selected) : 0
+  const rounding = preview?.items.filter(i=>i.action==='rounding' && !selected.includes(i)) || []
   useLayoutEffect(()=>{
     if (mode==='chat' && history.current) history.current.scrollTop=history.current.scrollHeight
   },[messages,mode,busy,error])
@@ -129,21 +132,24 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
     setPreview(null)
     setNotice('')
     setSelected([])
-    const {rows} = await ask({...await readFile(file),period:start+'/'+end})
+    const localRows = await readBonusPdf(file)
+    const rows = localRows || (await ask({...await readFile(file),period:start+'/'+end})).rows
     if (!rows?.length) throw Error('Ekstrede işlem bulunamadı.')
     const records = await transactions(family,account,start,end)
     const items = reconcile(rows,records,start,end)
     if (!items.some(i=>!['review','remove'].includes(i.action))) throw Error('Seçilen dönemde doğrulanabilir harcama yok.')
     const bankTotal = items.reduce((n,i)=>n+(['remove','review'].includes(i.action)?0:cents(i.row)),0)
     const appTotal = records.reduce((n,r)=>n+cents(r),0)
-    setPreview({items,records,bankTotal,appTotal})
+    setPreview({items,records,bankTotal,appTotal,verified:!!localRows})
   }
   async function save(reverse=false) {
     const batch = reverse?undo:null
     const id = batch?.account || account
     if (!accounts.some(a=>a.id===id) || local) throw Error('Kayıt için yetkili oturum gerekli.')
     const changes = reverse?batch.before:mutations(selected,id,family)
-    if (!changes.length || !window.confirm(reverse?'Son mutabakat geri alınsın mı?':card.name+' · '+changes.length+' değişiklik kaydedilsin mi?')) return
+    const removals = selected.filter(i=>i.action==='remove').length
+    if (!changes.length || !window.confirm(reverse?'Son mutabakat geri alınsın mı?':card.name+' · '+changes.length+' değişiklik kaydedilsin mi?'+
+      (removals?'\n'+removals+' kayıt pasife alınacak.':'')+'\nKalan fark '+money(difference))) return
     const current = await transactions(family,id,batch?.start||start,batch?.end||end)
     const expected = batch?.expected || preview.records
     const signature = rows=>JSON.stringify([...rows].sort((a,b)=>a.id.localeCompare(b.id)).map(r=>fields.split(',').map(k=>r[k])))
@@ -159,7 +165,7 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
       before:changes.map(c=>current.find(r=>r.id===c.id)||{...c,status:0})})
     setPreview(null)
     setSelected([])
-    setNotice(reverse?'Son mutabakat geri alındı.':changes.length+' değişiklik kaydedildi.')
+    setNotice(reverse?'Son mutabakat geri alındı.':changes.length+' değişiklik kaydedildi. Kalan fark '+money(difference))
     await refresh()
   }
   return <>
@@ -199,7 +205,7 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
             <label className="block min-w-0 space-y-1"><span className="block">Başlangıç</span><input type="date" className={dateInput} value={start} onChange={e=>{setStart(e.target.value);setPreview(null)}}/></label>
             <label className="block min-w-0 space-y-1"><span className="block">Hesap kesimi</span><input type="date" className={dateInput} value={end} onChange={e=>{setEnd(e.target.value);setPreview(null)}}/></label>
           </div>
-          <p>PDF, XLSX veya görsel · En fazla 3 MB. Karşılaştırınca belge OpenAI’a gönderilir. Kart numarası gibi hassas bilgileri önce gizle.</p>
+          <p>PDF, XLSX veya görsel · En fazla 3 MB. Bonus PDF’si cihazda doğrulanamazsa veya başka biçim kullanırsan belge OpenAI’a gönderilir. Hassas bilgileri önce gizle.</p>
           <input type="file" className={input} accept=".pdf,.xlsx,.png,.jpeg,.jpg,.webp" onChange={e=>{setFile(e.target.files[0]);setPreview(null)}}/>
           <button className={primary+' w-full'} disabled={!file||!card} onClick={()=>run(scan)}>Ekstreyi karşılaştır</button>
           {notice && <p role="status">{notice}</p>}
@@ -209,10 +215,12 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
         {error && <p role="alert" className="text-red-500">{error}</p>}
         {mode==='bank' && preview && <>
           <div className={input+' space-y-1'}>
+            {preview.verified && <p className="font-medium text-emerald-700 dark:text-emerald-400">PDF’deki işlem toplamı cihazda doğrulandı.</p>}
             <p>Ekstre harcamaları · {money(preview.bankTotal)}</p>
             <p>Uygulama · {money(preview.appTotal)}</p>
             <b>Fark (uygulama − ekstre) · {money(preview.appTotal-preview.bankTotal)}</b>
-            <small className="block">Ekstre toplamına iadeler ve elle incelenecek satırlar dahil edilmedi.</small>
+            <small className="block">Aynı tutarda 5 güne kadar tarih farkı dikkate alınır. Dönem dışından yalnızca tek adayla eşleşen satırlar toplama katılır. İadeler ve elle incelenecek satırlar hariçtir.</small>
+            {rounding.length>0 && <button type="button" disabled={busy||local} className="py-2 font-semibold text-indigo-600 dark:text-indigo-300" onClick={()=>setSelected(prev=>[...prev,...rounding])}>Kuruş düzeltmelerini seç ({rounding.length})</button>}
           </div>
           <p>Yalnızca seçtiğin kayıtlar değişir. Eksik okunan satırları, tarihleri ve iadeleri kontrol et. Kaldırılan kayıtlar pasife alınır. Son işlemi bu ekrandan ayrılmadan geri alabilirsin.</p>
           {Object.entries(labels).map(([action,label])=>{
@@ -224,7 +232,8 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
               {items.map((item,i)=><label key={i} className="flex gap-2 py-3 border-b border-slate-200 items-center">
                 {editable && <input type="checkbox" disabled={busy||local} checked={selected.includes(item)} onChange={e=>setSelected(e.target.checked?[...selected,item]:selected.filter(s=>s!==item))}/>}
                 <span className="flex-1 break-words min-w-0">{clean(item.row.description)} {item.row.installment}
-                  <small className="block">{item.row.date} {item.row.kind==='refund' && '· İade'}</small>
+                  <small className="block">{item.row.date} {item.row.kind==='refund' && '· İade'} {item.old && item.old.date!==item.row.date && '· '+Math.abs(Date.parse(item.old.date)-Date.parse(item.row.date))/86400000+' gün fark'}</small>
+                  {action==='remove' && cents(item.old)===difference && !selected.includes(item) && <small className="block text-amber-700 dark:text-amber-300">Kalan farkla aynı tutar. Mükerrer olup olmadığını kontrol et.</small>}
                   {item.parts && <small className="block">{item.parts.map(r=>money(cents(r))).join(' + ')}</small>}
                   {action!=='remove' && action!=='match' && (item.options || (item.old?[item.old]:[])).map(r=>
                     <small key={r.id} className="block text-indigo-600 dark:text-indigo-300">Uygulama · {clean(r.description)} · {r.date} · {money(cents(r))}</small>)}
@@ -233,7 +242,10 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
               </label>)}
             </details>
           })}
-          <button className={primary+' w-full sticky bottom-2'} disabled={busy||local||!selected.length} onClick={()=>run(()=>save())}>Seçilenleri uygula ({selected.length})</button>
+          <div className="sticky bottom-0 bg-slate-50 dark:bg-slate-900 py-2 space-y-2">
+            <p className="font-semibold text-center" aria-live="polite">{difference===0?'Tutarlar dengede':(selected.length?'Seçimlerden sonra ':'')+(difference>0?'Uygulamada fazla · ':'Uygulamada eksik · ')+money(Math.abs(difference))}</p>
+            <button className={primary+' w-full'} disabled={busy||local||!selected.length} onClick={()=>run(()=>save())}>Seçilenleri uygula ({selected.length})</button>
+          </div>
         </>}
       </div>
       {mode==='chat' && <form className="flex shrink-0 gap-2 border-t border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-700 dark:bg-slate-800"

@@ -77,3 +77,38 @@ test('merchant word survives unrelated product and payment processor text',()=>{
 test('generic words do not trigger amount correction',()=>{
   assert.deepEqual(match([{...bank,description:'Bir Market'}],[{...db,description:'Diger Market',amount:12.35}]).map(i=>i.action),['add','remove'])
 })
+
+test('different descriptions can match within five days but not six',()=>{
+  const other={...db,description:'Farklı açıklama'}
+  assert.equal(match([bank],[{...other,date:'2026-12-08'}])[0].action,'shift')
+  assert.deepEqual(match([bank],[{...other,date:'2026-12-09'}]).map(i=>i.action),['add','remove'])
+})
+test('boundary charges match once and never become new transactions',()=>{
+  const items=match([{...bank,date:'2026-11-30'}],[{...db,description:'Başka'}])
+  assert.equal(items[0].action,'boundary')
+  assert.throws(()=>mutations(items,'a','f'))
+  assert.equal(match([{...bank,date:'2026-11-30'}],[])[0].action,'review')
+  assert.equal(match([{...bank,date:'2026-11-30'},bank],[db])[0].action,'review')
+})
+test('uncertain boundary candidates cannot be removed',()=>{
+  const items=match([{...bank,date:'2026-11-30'}],[db,{...db,id:'other'}])
+  assert.deepEqual(items.map(i=>i.action),['review'])
+  assert.equal(items[0].options.length,2)
+})
+test('projected balance reflects all selected items in cents',async()=>{
+  const {remainingDifference}=await import('../src/lib/finance.js')
+  const totals={appTotal:5397517,bankTotal:5347491}
+  const selected=[{action:'rounding',old:{amount:100},row:{amount:99.74}}]
+  assert.equal(remainingDifference(totals,selected),50000)
+  selected.push({action:'remove',old:{amount:500}})
+  assert.equal(remainingDifference(totals,selected),0)
+  assert.equal(remainingDifference(totals,[...selected,{action:'add',row:{amount:1}}]),100)
+})
+test('verified PDF parsing preserves identical debits and rejects incomplete totals',async()=>{
+  const {readBonusRows}=await import('../src/lib/bonusStatement.js')
+  const sample='Bonus (TL) Tutar (TL)\n01 Kasım 2026 TEST 17,00\n01 Kasım 2026 TEST 17,00\n02 Kasım 2026 SHOP 12,00x3=36,00 2.Taksit 12,00\nToplam 0,00 46,00'
+  const rows=readBonusRows([sample])
+  assert.equal(rows.length,3)
+  assert.equal(rows[2].installment,'2/3')
+  assert.equal(readBonusRows([sample.replace('46,00','47,00')]),null)
+})

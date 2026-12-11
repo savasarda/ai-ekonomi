@@ -52,10 +52,11 @@ export function reconcile(bank,records,start,end) {
     const description = row.description.replace(/\[[^\]]*\]/g,'').trim().slice(0,120)
     const part = row.installment
     const [n,total] = part.split('/').map(Number)
-    const safe = row.kind==='expense' && valid(row.date) && row.date>=start && row.date<=end &&
+    const safe = row.kind==='expense' && valid(row.date) &&
       norm(description) && cents(row)>0 && cents(row)<1e11 && Math.abs(cents(row)-row.amount*100)<1e-5 &&
       (!part || (/^\d{1,2}\/\d{1,2}$/.test(part) && n>0 && n<=total))
-    return {action:safe?'add':'review',row:{...row,description},key:norm(description),words:merchantWords(description)}
+    const outside = row.date<start || row.date>end
+    return {action:!safe?'review':outside?'outside':'add',row:{...row,description},key:norm(description),words:merchantWords(description)}
   })
   const pending = ()=>changes.filter(i=>i.action==='add')
   const info = new Map(records.map(r=>[r,{
@@ -65,7 +66,7 @@ export function reconcile(bank,records,start,end) {
   }]))
   function candidate({row,key,words},r) {
     const {part,name,time,value} = info.get(r)
-    if (part!==row.installment || !name || value<=0) return
+    if (part!==row.installment || value<=0) return
     const days = Math.abs(time-Date.parse(row.date))/86400000
     if (days>5) return
     const delta = Math.abs(value-cents(row))
@@ -76,7 +77,7 @@ export function reconcile(bank,records,start,end) {
     if (similar && !delta) return days?'near':'similar'
     if (similar && delta<=25 && delta<=value*0.01) return 'rounding'
     if (!delta && !days) return 'possible'
-    if (!delta && days<=1) return 'shift'
+    if (!delta) return 'shift'
     if (!days && key===name) return 'change'
   }
   // Exact duplicates consume one record each. Otherwise require uniqueness in both directions.
@@ -98,7 +99,7 @@ export function reconcile(bank,records,start,end) {
       remaining.delete(old)
     }
   }
-  for (const action of ['match','similar','near','rounding']) pair(action)
+  for (const action of ['match','similar','possible','near']) pair(action)
 
   // Only combine a complete same-day merchant group, never arbitrary subsets.
   const groups = new Map()
@@ -121,7 +122,7 @@ export function reconcile(bank,records,start,end) {
     for (const item of group.slice(1)) item.action='groupMember'
     remaining.delete(old)
   }
-  for (const action of ['possible','shift','change']) pair(action)
+  for (const action of ['shift','rounding','change']) pair(action)
   for (const item of pending()) {
     const options = [...remaining].filter(r=>candidate(item,r))
     if (!options.length) continue
@@ -129,8 +130,32 @@ export function reconcile(bank,records,start,end) {
     item.options=options
     for (const old of options) info.get(old).ambiguous=true
   }
+  // Only include out-of-period bank rows when a unique in-period charge backs them.
+  const edges = changes.filter(i=>i.action==='outside')
+  const available = [...remaining].filter(r=>!info.get(r).ambiguous)
+  const boundary = edges.map(item=>({item,options:available.filter(r=>
+    cents(item.row)===cents(r) && candidate(item,r))}))
+  for (const {item,options} of boundary) {
+    if (!options.length) { item.action='review'; continue }
+    if (options.length===1 && boundary.filter(b=>b.options.includes(options[0])).length===1) {
+      Object.assign(item,{action:'boundary',old:options[0]})
+      remaining.delete(options[0])
+    } else {
+      Object.assign(item,{action:'review',options})
+      for (const r of options) info.get(r).ambiguous=true
+    }
+  }
   for (const old of remaining) if (!info.get(old).ambiguous) changes.push({action:'remove',old,row:old})
   return changes.filter(i=>i.action!=='groupMember')
+}
+
+export function remainingDifference(preview,selected) {
+  return selected.reduce((diff,{action,row,old})=>{
+    if (action==='add') return diff+cents(row)
+    if (action==='remove') return diff-cents(old)
+    if (action==='change'||action==='rounding') return diff+cents(row)-cents(old)
+    return diff
+  },preview.appTotal-preview.bankTotal)
 }
 
 export function mutations(items,accountId,familyId) {
