@@ -80,16 +80,21 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
     const list=history.current
     const viewport=window.visualViewport
     function resize() {
-      const mobile=window.innerWidth<640
-      panel.style.height=mobile && viewport ? viewport.height+'px' : ''
-      panel.style.top=mobile && viewport ? viewport.offsetTop+'px' : ''
+      const height=viewport?.height ?? window.innerHeight
+      const gap=Math.round(height*(height<540 ? 0.03 : 0.06))
+      const top='max('+gap+'px, env(safe-area-inset-top, 0px))'
+      const bottom='max('+gap+'px, env(safe-area-inset-bottom, 0px))'
+      panel.style.height='calc('+height+'px - '+top+' - '+bottom+')'
+      panel.style.top='calc('+(viewport?.offsetTop ?? 0)+'px + '+top+')'
       if (panel.open) list.scrollTop=list.scrollHeight
     }
     resize()
     viewport?.addEventListener('resize',resize)
+    viewport?.addEventListener('scroll',resize)
     window.addEventListener('resize',resize)
     return ()=>{
       viewport?.removeEventListener('resize',resize)
+      viewport?.removeEventListener('scroll',resize)
       window.removeEventListener('resize',resize)
       panel.style.height=''
       panel.style.top=''
@@ -160,10 +165,10 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
     <button aria-label="Finans asistanı" title="Finans asistanı" onClick={()=>dialog.current.showModal()}
       className="fixed right-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-30 rounded-full bg-indigo-600 text-white p-3.5 shadow-lg hover:bg-indigo-700"><Sparkles size={22}/></button>
     <dialog ref={dialog} className={'m-auto bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-white backdrop:bg-slate-950/50 shadow-2xl '+(mode==='chat'
-      ? 'open:flex flex-col overflow-hidden w-screen max-w-full h-dvh max-h-dvh max-sm:bottom-auto max-sm:mt-0 sm:w-[94vw] sm:max-w-3xl sm:h-[92dvh] sm:rounded-3xl'
+      ? 'open:flex flex-col overflow-hidden w-[94vw] max-w-3xl h-[88dvh] max-h-none bottom-auto mt-0 rounded-3xl'
       : 'w-[94vw] max-w-lg max-h-[88dvh] rounded-3xl')}
       onTouchStart={e=>e.stopPropagation()} onTouchEnd={e=>e.stopPropagation()}>
-      <div className="sticky top-0 z-10 shrink-0 bg-white dark:bg-slate-800 p-4 pt-[max(1rem,env(safe-area-inset-top))] space-y-3">
+      <div className="sticky top-0 z-10 shrink-0 bg-white dark:bg-slate-800 p-4 pt-5 space-y-3">
         <div className="flex items-center gap-2"><Sparkles className="text-indigo-500"/><h2 className="font-bold grow">Finans asistanı</h2>
           <button aria-label="Kapat" onClick={()=>dialog.current.close()}><X/></button></div>
         <div className="flex gap-1 rounded-xl bg-slate-100 dark:bg-slate-900 p-1">
@@ -230,7 +235,7 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
           <button className={primary+' w-full sticky bottom-2'} disabled={busy||local||!selected.length} onClick={()=>run(()=>save())}>Seçilenleri uygula ({selected.length})</button>
         </>}
       </div>
-      {mode==='chat' && <form className="flex shrink-0 gap-2 border-t border-slate-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 dark:border-slate-700 dark:bg-slate-800"
+      {mode==='chat' && <form className="flex shrink-0 gap-2 border-t border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-700 dark:bg-slate-800"
         onSubmit={e=>{e.preventDefault();if(question.trim()&&!busy) run(chat)}}>
         <input ref={composer} className={input+' text-base! focus:outline-indigo-500'} aria-label="Mesaj" value={busy?'':question} maxLength={1200} readOnly={busy}
           onChange={e=>setQuestion(e.target.value)} placeholder={busy?'Yanıt hazırlanıyor…':'Mesajını yaz…'}/>
