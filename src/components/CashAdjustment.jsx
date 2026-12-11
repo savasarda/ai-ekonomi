@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { cashPreview } from '../lib/cashAdjustment'
 
-export default function CashAdjustment({ users, filter, report, money, onSave, english }) {
+export default function CashAdjustment({ users, filter, report, money, onSave, onShowDetails, english }) {
   const tr = (turkish, en) => english ? en : turkish
   const [owner, setOwner] = useState(filter ?? (users.find(u => u.name.toLowerCase() === 'ortak') || users[0]).id)
   const [remaining, setRemaining] = useState(false)
@@ -42,16 +42,16 @@ export default function CashAdjustment({ users, filter, report, money, onSave, e
             className={'rounded-lg py-2 font-bold ' + (remaining === Boolean(i) ? 'bg-white shadow-sm text-indigo-700' : '')}
             onClick={() => { setRemaining(Boolean(i)); reset() }}>{label}</button>)}
         </div>
-        <div className="flex items-center justify-between gap-2">
+        {!remaining && <div className="flex items-center justify-between gap-2">
           {filter === null && <select aria-label={tr('Gider sahibi', 'Expense owner')} value={owner}
             onChange={e => { setOwner(e.target.value); reset() }}
             className="max-w-[48%] rounded-lg p-2 bg-white dark:bg-slate-800">
             {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>}
           <span>{tr('Kayıtlı nakit gider', 'Saved cash expense')} · {format(previous)}</span>
-        </div>
+        </div>}
         <p className="leading-relaxed">{remaining
-          ? (filter === null ? tr('Ailenin bu aydan kalan toplamını gir. Fark seçilen kişiye yazılır.', 'Enter the household balance for this month. The difference goes to the selected person.') : tr('Bu ayki gelirinden kalan tutarı gir.', 'Enter what remains of this month’s income.')) + ' ' + tr('Önceki birikimleri dahil etme.', 'Exclude prior savings.')
+          ? (filter === null ? tr('Ailenin bu aydan kalan toplamını gir. Fark, Nakit gider sekmesinde seçtiğin kişiye yazılır.', 'Enter the household balance for this month. The difference goes to the person selected under Cash expense.') : tr('Bu ayki gelirinden kalan tutarı gir.', 'Enter what remains of this month’s income.')) + ' ' + tr('Önceki birikimleri dahil etme.', 'Exclude prior savings.')
           : tr('Seçilen kişinin bu ayki toplam nakit giderini gir. Yeni tutar eskisinin yerini alır.', 'Enter this person’s monthly cash total. It replaces the previous amount.')}</p>
         <div className="flex gap-2">
           <input aria-label={labels[Number(remaining)]} inputMode="decimal" placeholder="0,00" value={raw}
@@ -65,9 +65,13 @@ export default function CashAdjustment({ users, filter, report, money, onSave, e
             ? labels[0] + ' ' + format(preview.cash) + ' · ' + labels[1] + ' ' + format(preview.net)
             : remaining ? tr('Geçerli bir tutar gir. En fazla ', 'Enter a valid balance up to ') + format(report.net + previous) : tr('Sıfır veya pozitif bir tutar gir.', 'Enter zero or a positive amount.')))}
         </div>
-        {previous > 0 && <button type="button" className="font-bold text-red-600 dark:text-red-400"
+        {!remaining && previous > 0 && <div className="flex flex-wrap items-center justify-between gap-3">
+          <button type="button" className="font-bold text-indigo-700 dark:text-indigo-300"
+            onClick={() => onShowDetails(owner)}>{tr('İşlem detaylarında gör', 'View transaction details')} →</button>
+          <button type="button" className="font-bold text-red-600 dark:text-red-400"
           onClick={() => { if (window.confirm(tr('Seçilen kişinin bu ayki nakit gideri kaldırılsın mı?', 'Remove this monthly cash expense?'))) save(0) }}>
-          {tr('Nakit gideri kaldır', 'Remove cash expense')}</button>}
+          {tr('Nakit gideri kaldır', 'Remove cash expense')}</button>
+        </div>}
       </fieldset>
     </section>
   )

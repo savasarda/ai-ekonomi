@@ -3247,7 +3247,7 @@ function App() {
                   const transactions = activeTransactions
                     .filter(t => t.status === 1 && t.date.startsWith(selectedMonthDetail.monthKey) && userAccs.includes(t.accountId))
                     .filter(isExpenseTransaction)
-                    .sort((a, b) => b.date.localeCompare(a.date));
+                    .sort((a, b) => Number(b.type === 'cash') - Number(a.type === 'cash') || b.date.localeCompare(a.date));
 
                   if (transactions.length === 0) {
                     return (
@@ -3271,7 +3271,9 @@ function App() {
                               )}
                               <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wide border ${categoryMeta.className}`}>{categoryMeta.label}</span>
                             </div>
-                            <p className="text-xs text-gray-400 mt-1">{account?.name}</p>
+                            <p className="text-xs text-gray-400 mt-1">{t.type === 'cash'
+                              ? [activeUsers.find(u => u.id === account?.userId)?.name, dateLabel(t.date, { month: 'long', year: 'numeric' })].join(' · ')
+                              : account?.name}</p>
                           </div>
                           <p className="font-black text-sm whitespace-nowrap ml-2 text-indigo-600 dark:text-indigo-400">
                             {formatTransactionAmount(t)}
@@ -3282,7 +3284,13 @@ function App() {
                             <span>{dateLabel(t.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                             {t.type === 'taksitli' && <span className="px-2 py-0.5 bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-full font-bold">Taksitli</span>}
                           </div>
-                          {t.type === 'cash' ? <span className="text-xs text-gray-400">Ekstre’den düzenle</span> :
+                          {t.type === 'cash' ? <button type="button" className="text-xs font-bold text-indigo-600 dark:text-indigo-300" onClick={() => {
+                            setExtractMonth(selectedMonthDetail.monthKey)
+                            setExtractFilterUser(selectedMonthDetail.selectedUserId)
+                            setSelectedMonthDetail(null)
+                            setCurrentView('economy')
+                            setShowExtractModal(true)
+                          }}>{language === 'en' ? 'Edit in statement' : 'Ekstre’den düzenle'}</button> :
                           <div className="flex items-center gap-1">
                             <button
                               onClick={() => handleEditTransaction(t)}
@@ -5010,6 +5018,11 @@ function App() {
                 {activeUsers.length > 0 && (
                   <CashAdjustment key={[profile?.family_id, extractMonth, extractFilterUser].join(':')}
                     users={activeUsers} filter={extractFilterUser} report={monthlyReport}
+                    onShowDetails={owner => {
+                      setShowExtractModal(false)
+                      setSelectedMonthDetail({ monthKey: extractMonth, selectedUserId: owner })
+                      setCurrentView('budgetDetail')
+                    }}
                     money={money} onSave={saveCash} english={language === 'en'} />
                 )}
                 <div className="space-y-4">
