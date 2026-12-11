@@ -12,6 +12,7 @@ const labels = {
 }
 const fields = 'id,family_id,account_id,amount,date,description,type,status'
 const input = 'w-full min-w-0 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 p-3 text-sm'
+const dateInput = input+' block box-border max-w-full min-w-0! appearance-none h-12 px-2! text-left [&::-webkit-date-and-time-value]:min-w-0 [&::-webkit-date-and-time-value]:text-left'
 const primary = 'rounded-xl bg-indigo-600 text-white font-semibold p-3 disabled:opacity-40'
 const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Istanbul'})
 
@@ -194,9 +195,9 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
           <select aria-label="Kart" className={input} value={account} onChange={e=>{setAccount(e.target.value);setPreview(null)}}>
             <option value="">Kart seç</option>{accounts.map(a=><option key={a.id} value={a.id}>{owner(a.userId)} · {a.name}</option>)}
           </select>
-          <div className="grid grid-cols-2 gap-2">
-            <label>Başlangıç<input type="date" className={input} value={start} onChange={e=>{setStart(e.target.value);setPreview(null)}}/></label>
-            <label>Hesap kesimi<input type="date" className={input} value={end} onChange={e=>{setEnd(e.target.value);setPreview(null)}}/></label>
+          <div className="grid min-w-0 grid-cols-1 min-[380px]:grid-cols-2 gap-2">
+            <label className="block min-w-0 space-y-1"><span className="block">Başlangıç</span><input type="date" className={dateInput} value={start} onChange={e=>{setStart(e.target.value);setPreview(null)}}/></label>
+            <label className="block min-w-0 space-y-1"><span className="block">Hesap kesimi</span><input type="date" className={dateInput} value={end} onChange={e=>{setEnd(e.target.value);setPreview(null)}}/></label>
           </div>
           <p>PDF, XLSX veya görsel · En fazla 3 MB. Karşılaştırınca belge OpenAI’a gönderilir. Kart numarası gibi hassas bilgileri önce gizle.</p>
           <input type="file" className={input} accept=".pdf,.xlsx,.png,.jpeg,.jpg,.webp" onChange={e=>{setFile(e.target.files[0]);setPreview(null)}}/>
