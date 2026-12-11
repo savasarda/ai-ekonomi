@@ -34,3 +34,35 @@ test('month comparison uses previous calendar month and excludes income',()=>{
 test('production handler refuses unauthenticated requests',async()=>{
   assert.equal((await finance(new Request('https://example.org',{method:'POST'}))).status,401)
 })
+
+test('small rounding difference with merchant suffix preserves the installment',()=>{
+  const old={...db,description:'Example (6/6)',amount:1666.67}
+  const items=match([{...bank,description:'EXAMPLE TURKEY',installment:'6/6',amount:1666.50}],[old])
+  assert.equal(items[0].action,'rounding')
+  assert.deepEqual(mutations(items,'a','f'),[{...old,amount:1666.50}])
+})
+test('date shift with different names remains a suggestion',()=>{
+  const items=match([bank],[{...db,date:'2026-12-04',description:'Another shop'}])
+  assert.equal(items[0].action,'shift')
+  assert.throws(()=>mutations(items,'a','f'))
+})
+test('same-day repeated charges combine only once and retain their total',()=>{
+  const items=match([bank,bank,bank,bank],[{...db,description:'Transport',amount:49.36}])
+  assert.equal(items.length,1)
+  assert.equal(items[0].action,'group')
+  assert.equal(items[0].parts.length,4)
+  assert.equal(items[0].row.amount,49.36)
+  assert.throws(()=>mutations(items,'a','f'))
+})
+test('ambiguous records cannot be removed or silently paired',()=>{
+  const items=match([bank],[{...db,description:'One'},{...db,id:'2',description:'Two'}])
+  assert.equal(items.length,1)
+  assert.equal(items[0].action,'ambiguous')
+  assert.equal(items[0].options.length,2)
+  assert.throws(()=>mutations(items,'a','f'))
+})
+test('rounding chooses the merchant before a same-value unrelated expense',()=>{
+  const items=match([{...bank,description:'Example.com',amount:499.99}],
+    [{...db,description:'Other',amount:500},{...db,id:'2',description:'Example',amount:500}])
+  assert.deepEqual(items.map(i=>[i.action,i.old.id]),[['rounding','2'],['remove','1']])
+})

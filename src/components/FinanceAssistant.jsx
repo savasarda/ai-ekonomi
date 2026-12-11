@@ -3,7 +3,13 @@ import { Sparkles, X, Send, FileCheck2, MessagesSquare } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 import { cents, money, mutations, reconcile, report } from '../lib/finance'
 
-const labels = {add:'Eksik · ekle',remove:'Yalnız uygulamada · kaldır',change:'Tutarı düzelt',near:'Yakın tarih',match:'Eşleşti',review:'Elle incele'}
+const labels = {
+  add:'Yalnız ekstrede · ekle', remove:'Yalnız uygulamada · kaldır', ambiguous:'Birden fazla aday',
+  change:'Tutarı düzelt', rounding:'Kuruş farkı · düzelt', review:'Elle incele',
+  group:'Olası toplu kayıt', possible:'Olası eşleşme · aynı gün ve tutar',
+  shift:'Olası eşleşme · farklı gün ve açıklama', near:'Yakın tarih',
+  similar:'Benzer açıklama', match:'Eşleşti'
+}
 const fields = 'id,family_id,account_id,amount,date,description,type,status'
 const input = 'w-full min-w-0 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 p-3 text-sm'
 const primary = 'rounded-xl bg-indigo-600 text-white font-semibold p-3 disabled:opacity-40'
@@ -95,8 +101,10 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
     if (!rows?.length) throw Error('Ekstrede işlem bulunamadı.')
     const records = await transactions(family,account,start,end)
     const items = reconcile(rows,records,start,end)
-    if (!items.some(i=>['match','near','add','change'].includes(i.action))) throw Error('Seçilen dönemde doğrulanabilir harcama yok.')
-    setPreview({items,records})
+    if (!items.some(i=>!['review','remove'].includes(i.action))) throw Error('Seçilen dönemde doğrulanabilir harcama yok.')
+    const bankTotal = items.reduce((n,i)=>n+(['remove','review'].includes(i.action)?0:cents(i.row)),0)
+    const appTotal = records.reduce((n,r)=>n+cents(r),0)
+    setPreview({items,records,bankTotal,appTotal})
   }
   async function save(reverse=false) {
     const batch = reverse?undo:null
@@ -164,17 +172,28 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
         {error && <p role="alert" className="text-red-500">{error}</p>}
         {mode==='chat' && messages.map((m,i)=><div key={i} className={input+' break-words'}><b>{m.question}</b><p className="whitespace-pre-line mt-2">{m.answer}</p></div>)}
         {mode==='bank' && preview && <>
+          <div className={input+' space-y-1'}>
+            <p>Ekstre harcamaları · {money(preview.bankTotal)}</p>
+            <p>Uygulama · {money(preview.appTotal)}</p>
+            <b>Fark (uygulama − ekstre) · {money(preview.appTotal-preview.bankTotal)}</b>
+            <small className="block">Ekstre toplamına iadeler ve elle incelenecek satırlar dahil edilmedi.</small>
+          </div>
           <p>Yalnızca seçtiğin kayıtlar değişir. Eksik okunan satırları, tarihleri ve iadeleri kontrol et. Kaldırılan kayıtlar pasife alınır. Son işlemi bu ekrandan ayrılmadan geri alabilirsin.</p>
           {Object.entries(labels).map(([action,label])=>{
             const items = preview.items.filter(i=>i.action===action)
             if (!items.length) return null
-            const editable = ['add','change','remove'].includes(action)
-            return <details key={action} open={action!=='match'} className={input}>
+            const editable = ['add','change','remove','rounding'].includes(action)
+            return <details key={action} open={!['match','similar','possible','near'].includes(action)} className={input}>
               <summary className="font-semibold cursor-pointer">{label} ({items.length})</summary>
               {items.map((item,i)=><label key={i} className="flex gap-2 py-3 border-b border-slate-200 items-center">
                 {editable && <input type="checkbox" disabled={busy||local} checked={selected.includes(item)} onChange={e=>setSelected(e.target.checked?[...selected,item]:selected.filter(s=>s!==item))}/>}
-                <span className="flex-1 break-words min-w-0">{clean(item.row.description)} {item.row.installment}<small className="block">{item.row.date} {action==='near' && '↔ '+item.old.date} {item.row.kind==='refund' && '· İade'}</small></span>
-                <span>{action==='change' && money(cents(item.old))+' → '}{money(cents(item.row))}</span>
+                <span className="flex-1 break-words min-w-0">{clean(item.row.description)} {item.row.installment}
+                  <small className="block">{item.row.date} {item.row.kind==='refund' && '· İade'}</small>
+                  {item.parts && <small className="block">{item.parts.map(r=>money(cents(r))).join(' + ')}</small>}
+                  {action!=='remove' && action!=='match' && (item.options || (item.old?[item.old]:[])).map(r=>
+                    <small key={r.id} className="block text-indigo-600 dark:text-indigo-300">Uygulama · {clean(r.description)} · {r.date} · {money(cents(r))}</small>)}
+                </span>
+                <span>{money(cents(item.row))}</span>
               </label>)}
             </details>
           })}

@@ -51,26 +51,79 @@ export function reconcile(bank,records,start,end) {
       (!part || (/^\d{1,2}\/\d{1,2}$/.test(part) && n>0 && n<=total))
     return {action:safe?'add':'review',row:{...row,description},key:norm(description)}
   })
-  // Reserve exact matches before considering a date shift or amount correction.
-  for (const pass of ['exact','near','change']) {
-    for (const item of changes.filter(i=>i.action==='add')) {
-      const {row,key} = item
-      const candidates = [...remaining].filter(r=>{
-        const part = r.description?.match(/\((\d+\/\d+)\)/)?.[1] || ''
-        const name = norm(r.description?.replace(/\[[^\]]*\]|\(\d+\/\d+\)/g,''))
-        if (key!==name || part!==row.installment) return false
-        const days = Math.abs(Date.parse(r.date)-Date.parse(row.date))/86400000
-        if (pass==='change') return days===0 && cents(r)!==cents(row)
-        return cents(r)===cents(row) && (pass==='exact'?days===0:days<=3)
-      })
-      if (!candidates.length || (pass!=='exact' && candidates.length!==1)) continue
-      item.old = candidates[0]
-      remaining.delete(item.old)
-      item.action = pass==='change'?'change':pass==='near'?'near':'match'
+  const pending = ()=>changes.filter(i=>i.action==='add')
+  const info = new Map(records.map(r=>[r,{
+    part:r.description?.match(/\((\d+\/\d+)\)/)?.[1] || '',
+    name:norm(r.description?.replace(/\[[^\]]*\]|\(\d+\/\d+\)/g,'')),
+    time:Date.parse(r.date),value:cents(r)
+  }]))
+  function candidate({row,key},r) {
+    const {part,name,time,value} = info.get(r)
+    if (part!==row.installment || !name || value<=0) return
+    const days = Math.abs(time-Date.parse(row.date))/86400000
+    if (days>5) return
+    const delta = Math.abs(value-cents(row))
+    const similar = name===key || (Math.min(name.length,key.length)>=4 &&
+      (name.includes(key) || key.includes(name)))
+    if (!days && !delta && key===name) return 'match'
+    if (similar && !delta) return days?'near':'similar'
+    if (similar && delta<=25 && delta<=value*0.01) return 'rounding'
+    if (!delta && !days) return 'possible'
+    if (!delta && days<=1) return 'shift'
+    if (!days && key===name) return 'change'
+  }
+  // Exact duplicates consume one record each. Otherwise require uniqueness in both directions.
+  function pair(action) {
+    const links = new Map(), counts = new Map()
+    for (const item of pending()) {
+      const options = []
+      for (const old of remaining) {
+        if (candidate(item,old)!==action) continue
+        options.push(old)
+        counts.set(old,(counts.get(old)||0)+1)
+      }
+      links.set(item,options)
+    }
+    for (const [item,options] of links) {
+      const old = options.find(r=>remaining.has(r))
+      if (!old || (action!=='match' && (options.length!==1 || counts.get(old)!==1))) continue
+      Object.assign(item,{action,old})
+      remaining.delete(old)
     }
   }
-  for (const old of remaining) changes.push({action:'remove',old,row:old})
-  return changes
+  for (const action of ['match','similar','near','rounding']) pair(action)
+
+  // Only combine a complete same-day merchant group, never arbitrary subsets.
+  const groups = new Map()
+  for (const item of pending()) {
+    if (item.row.installment) continue
+    const key = item.row.date+'|'+item.key
+    if (!groups.has(key)) groups.set(key,[])
+    groups.get(key).push(item)
+  }
+  const batches = [...groups.values()].filter(g=>g.length>1).map(group=>({
+    group,date:group[0].row.date,total:sum(group.map(i=>i.row))
+  }))
+  for (const {group,date,total} of batches) {
+    const options = [...remaining].filter(r=>r.date===date && !info.get(r).part && cents(r)===total)
+    if (options.length!==1 || batches.filter(b=>b.date===date && b.total===total).length!==1 ||
+      pending().some(i=>i.row.date===date && cents(i.row)===total)) continue
+    const [old] = options
+    Object.assign(group[0],{action:'group',old,parts:group.map(i=>i.row),
+      row:{...group[0].row,amount:total/100}})
+    for (const item of group.slice(1)) item.action='groupMember'
+    remaining.delete(old)
+  }
+  for (const action of ['possible','shift','change']) pair(action)
+  for (const item of pending()) {
+    const options = [...remaining].filter(r=>candidate(item,r))
+    if (!options.length) continue
+    item.action='ambiguous'
+    item.options=options
+    for (const old of options) info.get(old).ambiguous=true
+  }
+  for (const old of remaining) if (!info.get(old).ambiguous) changes.push({action:'remove',old,row:old})
+  return changes.filter(i=>i.action!=='groupMember')
 }
 
 export function mutations(items,accountId,familyId) {
@@ -78,9 +131,9 @@ export function mutations(items,accountId,familyId) {
     if (action==='add') return {id:crypto.randomUUID(),family_id:familyId,account_id:accountId,
       amount:cents(row)/100,date:row.date,description:row.description+(row.installment?' ('+row.installment+')':''),
       type:row.installment?'taksitli':'tek cekim',status:1}
-    if (!['change','remove'].includes(action) || old.account_id!==accountId || old.family_id!==familyId)
+    if (!['change','rounding','remove'].includes(action) || old.account_id!==accountId || old.family_id!==familyId)
       throw Error('Kart veya aile değişti.')
     const {id,family_id,account_id,amount,date,description,type,status} = old
-    return {id,family_id,account_id,amount:action==='change'?cents(row)/100:amount,date,description,type,status:action==='remove'?0:status}
+    return {id,family_id,account_id,amount:action==='remove'?amount:cents(row)/100,date,description,type,status:action==='remove'?0:status}
   })
 }
