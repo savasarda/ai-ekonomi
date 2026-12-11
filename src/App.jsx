@@ -1785,12 +1785,13 @@ function App() {
   }
 
   const monthlyReport = getMonthlyReport()
-  const saveCash = async (owner, amount) => {
-    const id = ['cash', profile?.family_id || 'local', extractMonth, owner].join(':')
+  const saveCash = async (owner, amount, description, { entry, adjustment, token }) => {
+    const period = adjustment ? extractMonth : extractMonth + '/' + token
+    const id = entry?.id ?? ['cash', profile?.family_id || 'local', period, owner].join(':')
     const today = formatDateKey(getIstanbulToday())
     const row = {
-      id, accountId: null, type: 'cash', description: 'Nakit gider',
-      date: extractMonth === today.slice(0, 7) ? today : getMonthEndKey(extractMonth),
+      id, accountId: null, type: 'cash', description: description.trim() || 'Nakit gider',
+      date: entry?.date ?? (extractMonth === today.slice(0, 7) ? today : getMonthEndKey(extractMonth)),
       amount, status: amount > 0 ? 1 : 0
     }
     const result = await saveTransactionToSupabase(row)
@@ -3272,7 +3273,7 @@ function App() {
                               <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wide border ${categoryMeta.className}`}>{categoryMeta.label}</span>
                             </div>
                             <p className="text-xs text-gray-400 mt-1">{t.type === 'cash'
-                              ? [activeUsers.find(u => u.id === account?.userId)?.name, dateLabel(t.date, { month: 'long', year: 'numeric' })].join(' · ')
+                              ? [language === 'en' ? 'Cash expense' : 'Nakit gider', activeUsers.find(u => u.id === account?.userId)?.name, dateLabel(t.date, { month: 'long', year: 'numeric' })].join(' · ')
                               : account?.name}</p>
                           </div>
                           <p className="font-black text-sm whitespace-nowrap ml-2 text-indigo-600 dark:text-indigo-400">
