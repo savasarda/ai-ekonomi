@@ -78,6 +78,7 @@ export function reconcile(bank,records,start,end) {
     if (similar && delta<=25 && delta<=value*0.01) return 'rounding'
     if (!delta && !days) return 'possible'
     if (!delta) return 'shift'
+    if (part && !days && delta<=100 && delta<=value*0.01) return 'installmentDiff'
     if (!days && key===name) return 'change'
   }
   // Exact duplicates consume one record each. Otherwise require uniqueness in both directions.
@@ -122,7 +123,7 @@ export function reconcile(bank,records,start,end) {
     for (const item of group.slice(1)) item.action='groupMember'
     remaining.delete(old)
   }
-  for (const action of ['shift','rounding','change']) pair(action)
+  for (const action of ['shift','rounding','installmentDiff','change']) pair(action)
   for (const item of pending()) {
     const options = [...remaining].filter(r=>candidate(item,r))
     if (!options.length) continue
@@ -153,7 +154,7 @@ export function remainingDifference(preview,selected) {
   return selected.reduce((diff,{action,row,old})=>{
     if (action==='add') return diff+cents(row)
     if (action==='remove') return diff-cents(old)
-    if (action==='change'||action==='rounding') return diff+cents(row)-cents(old)
+    if (['change','rounding','installmentDiff'].includes(action)) return diff+cents(row)-cents(old)
     return diff
   },preview.appTotal-preview.bankTotal)
 }
@@ -163,7 +164,7 @@ export function mutations(items,accountId,familyId) {
     if (action==='add') return {id:crypto.randomUUID(),family_id:familyId,account_id:accountId,
       amount:cents(row)/100,date:row.date,description:row.description+(row.installment?' ('+row.installment+')':''),
       type:row.installment?'taksitli':'tek cekim',status:1}
-    if (!['change','rounding','remove'].includes(action) || old.account_id!==accountId || old.family_id!==familyId)
+    if (!['change','rounding','installmentDiff','remove'].includes(action) || old.account_id!==accountId || old.family_id!==familyId)
       throw Error('Kart veya aile değişti.')
     const {id,family_id,account_id,amount,date,description,type,status} = old
     return {id,family_id,account_id,amount:action==='remove'?amount:cents(row)/100,date,description,type,status:action==='remove'?0:status}

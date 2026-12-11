@@ -2,9 +2,10 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Sparkles, X, Send, FileCheck2, MessagesSquare } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 import { cents, money, mutations, reconcile, report, remainingDifference } from '../lib/finance'
-import { readBonusPdf } from '../lib/bonusStatement'
+import { readStatementPdf } from '../lib/bonusStatement'
 
 const labels = {
+  installmentDiff:'Taksit tutarı farklı · incele',
   boundary:'Dönem sınırında olası eşleşme', add:'Yalnız ekstrede · ekle', remove:'Yalnız uygulamada · incele', ambiguous:'Birden fazla aday',
   change:'Tutarı düzelt', rounding:'Kuruş farkı · düzelt', review:'Elle incele',
   group:'Olası toplu kayıt', possible:'Olası eşleşme · aynı gün ve tutar',
@@ -132,7 +133,7 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
     setPreview(null)
     setNotice('')
     setSelected([])
-    const localRows = await readBonusPdf(file)
+    const localRows = await readStatementPdf(file)
     const rows = localRows || (await ask({...await readFile(file),period:start+'/'+end})).rows
     if (!rows?.length) throw Error('Ekstrede işlem bulunamadı.')
     const records = await transactions(family,account,start,end)
@@ -205,7 +206,7 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
             <label className="block min-w-0 space-y-1"><span className="block">Başlangıç</span><input type="date" className={dateInput} value={start} onChange={e=>{setStart(e.target.value);setPreview(null)}}/></label>
             <label className="block min-w-0 space-y-1"><span className="block">Hesap kesimi</span><input type="date" className={dateInput} value={end} onChange={e=>{setEnd(e.target.value);setPreview(null)}}/></label>
           </div>
-          <p>PDF, XLSX veya görsel · En fazla 3 MB. Bonus PDF’si cihazda doğrulanamazsa veya başka biçim kullanırsan belge OpenAI’a gönderilir. Hassas bilgileri önce gizle.</p>
+          <p>PDF, XLSX veya görsel · En fazla 3 MB. Desteklenen Bonus ve Yapı Kredi PDF’leri cihazda okunur. Diğer belgeler OpenAI’a gönderilir. Hassas bilgileri önce gizle.</p>
           <input type="file" className={input} accept=".pdf,.xlsx,.png,.jpeg,.jpg,.webp" onChange={e=>{setFile(e.target.files[0]);setPreview(null)}}/>
           <button className={primary+' w-full'} disabled={!file||!card} onClick={()=>run(scan)}>Ekstreyi karşılaştır</button>
           {notice && <p role="status">{notice}</p>}
@@ -219,14 +220,15 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
             <p>Ekstre harcamaları · {money(preview.bankTotal)}</p>
             <p>Uygulama · {money(preview.appTotal)}</p>
             <b>Fark (uygulama − ekstre) · {money(preview.appTotal-preview.bankTotal)}</b>
-            <small className="block">Aynı tutarda 5 güne kadar tarih farkı dikkate alınır. Dönem dışından yalnızca tek adayla eşleşen satırlar toplama katılır. İadeler ve elle incelenecek satırlar hariçtir.</small>
+            {preview.items.some(i=>i.row.refund) && <p>Eşleşen iadeler düşüldü · {money(preview.items.reduce((n,i)=>n+Math.round((i.row.refund||0)*100),0))}</p>}
+            <small className="block">Aynı tutarda 5 güne kadar tarih farkı dikkate alınır. Dönem dışından yalnızca tek adayla eşleşen satırlar toplama katılır. Elle incelenecek satırlar hariçtir.</small>
             {rounding.length>0 && <button type="button" disabled={busy||local} className="py-2 font-semibold text-indigo-600 dark:text-indigo-300" onClick={()=>setSelected(prev=>[...prev,...rounding])}>Kuruş düzeltmelerini seç ({rounding.length})</button>}
           </div>
           <p>Yalnızca seçtiğin kayıtlar değişir. Eksik okunan satırları, tarihleri ve iadeleri kontrol et. Kaldırılan kayıtlar pasife alınır. Son işlemi bu ekrandan ayrılmadan geri alabilirsin.</p>
           {Object.entries(labels).map(([action,label])=>{
             const items = preview.items.filter(i=>i.action===action)
             if (!items.length) return null
-            const editable = ['add','change','remove','rounding'].includes(action)
+            const editable = ['add','change','remove','rounding','installmentDiff'].includes(action)
             return <details key={action} open={!['match','similar','possible','near'].includes(action)} className={input}>
               <summary className="font-semibold cursor-pointer">{label} ({items.length})</summary>
               {items.map((item,i)=><label key={i} className="flex gap-2 py-3 border-b border-slate-200 items-center">
@@ -235,6 +237,7 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
                   <small className="block">{item.row.date} {item.row.kind==='refund' && '· İade'} {item.old && item.old.date!==item.row.date && '· '+Math.abs(Date.parse(item.old.date)-Date.parse(item.row.date))/86400000+' gün fark'}</small>
                   {action==='remove' && cents(item.old)===difference && !selected.includes(item) && <small className="block text-amber-700 dark:text-amber-300">Kalan farkla aynı tutar. Mükerrer olup olmadığını kontrol et.</small>}
                   {item.parts && <small className="block">{item.parts.map(r=>money(cents(r))).join(' + ')}</small>}
+                  {item.row.refund && <small className="block">{money(Math.round(item.row.gross*100))} − {money(Math.round(item.row.refund*100))} iade</small>}
                   {action!=='remove' && action!=='match' && (item.options || (item.old?[item.old]:[])).map(r=>
                     <small key={r.id} className="block text-indigo-600 dark:text-indigo-300">Uygulama · {clean(r.description)} · {r.date} · {money(cents(r))}</small>)}
                 </span>

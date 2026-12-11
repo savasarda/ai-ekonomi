@@ -112,3 +112,32 @@ test('verified PDF parsing preserves identical debits and rejects incomplete tot
   assert.equal(rows[2].installment,'2/3')
   assert.equal(readBonusRows([sample.replace('46,00','47,00')]),null)
 })
+
+test('World statement shifts installment to due month and nets the linked refund',async()=>{
+  const {readWorldRows}=await import('../src/lib/bonusStatement.js')
+  const sample=[
+    'İşlem Tarihi İşlemler Tutar(TL) Kalan Tutar/Taksit Puan',
+    'ÖNCEKİ DÖNEM HESAP ÖZETİ BORCU 25,00',
+    '06 Şubat 2026 ÖDEME-İNTERNET BANKACILIĞI +25,00',
+    '01 Şubat 2026 SHOP TR 120,00 4',
+    '02 Şubat 2026 SHOP TR +18,00 -2',
+    '31 Ocak 2026 STORE TR 499,00 499,00 / 1',
+    "1.497,00 TL'lik işlemin 2 / 3 taksidi",
+    'TOPLAM 601,00 2'
+  ].join('\n')
+  const rows=readWorldRows([sample])
+  assert.equal(rows.length,2)
+  assert.equal(rows[0].amount,102)
+  assert.equal(rows[1].date,'2026-02-28')
+  assert.equal(rows[1].installment,'2/3')
+  assert.equal(readWorldRows([sample.replace('601,00','602,00')]),null)
+  assert.equal(readWorldRows([sample.replace('SHOP TR +','OTHER TR +')]),null)
+})
+test('same-day installment discrepancy requires separate selection and preserves old label',async()=>{
+  const {remainingDifference}=await import('../src/lib/finance.js')
+  const old={...db,description:'Service (4/12)',amount:500}
+  const items=match([{...bank,amount:499,installment:'4/12'}],[old])
+  assert.equal(items[0].action,'installmentDiff')
+  assert.equal(remainingDifference({appTotal:50000,bankTotal:49900},items),0)
+  assert.deepEqual(mutations(items,'a','f'),[{...old,amount:499}])
+})
