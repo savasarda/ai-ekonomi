@@ -3094,7 +3094,7 @@ function App() {
                           {isCurrent && <span className="text-[10px] font-bold px-2 py-0.5 bg-white/20 text-white rounded-full backdrop-blur-md">{t.currentMonth}</span>}
                           {isFuture && <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isCurrent ? 'bg-white/10 text-white' : 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400'}`}>{t.future}</span>}
                         </div>
-                        <span className={`text-2xl font-black tracking-tight ${isOverLimit ? 'text-red-400' : (isCurrent ? 'text-indigo-200' : 'text-indigo-600 dark:text-indigo-400')}`}>
+                        <span className={`text-xl font-black tracking-tight ${isOverLimit ? 'text-red-400' : (isCurrent ? 'text-indigo-200' : 'text-indigo-600 dark:text-indigo-400')}`}>
                           {money(item.total)}
                         </span>
                       </div>
@@ -3106,7 +3106,7 @@ function App() {
                         ></div>
                       </div>
 
-                      <div className="flex flex-wrap gap-3 justify-center relative z-10">
+                      <div className="flex flex-wrap gap-1.5 sm:gap-3 justify-center relative z-10">
                         {activeUsers.map(u => {
                           const userAccs = activeAccounts.filter(a => a.userId === u.id).map(a => a.id);
                           const userMonthTotal = activeTransactions
@@ -3117,11 +3117,11 @@ function App() {
                           if (userMonthTotal === 0) return null;
 
                           return (
-                            <div key={u.id} className={`flex items-center gap-2 backdrop-blur-sm px-3 py-1.5 rounded-xl border transition-colors ${isCurrent ? 'bg-white/10 border-white/10' : 'bg-gray-50/80 dark:bg-slate-900/80 border-gray-100 dark:border-slate-700'}`}>
+                            <div key={u.id} className={`flex items-center gap-1 backdrop-blur-sm px-1.5 sm:px-3 py-1.5 rounded-xl border transition-colors ${isCurrent ? 'bg-white/10 border-white/10' : 'bg-gray-50/80 dark:bg-slate-900/80 border-gray-100 dark:border-slate-700'}`}>
                               <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold text-white shadow-sm transition-transform hover:scale-110 ${u.id === 'u1' ? (isCurrent ? 'bg-white/20' : 'bg-indigo-500') : (isCurrent ? 'bg-white/20' : 'bg-pink-500')}`}>
                                 {u.symbol || u.name.charAt(0)}
                               </div>
-                              <span className={`text-xs font-bold transition-colors ${isCurrent ? 'text-white' : 'text-gray-600 dark:text-gray-300'}`}>
+                              <span className={`text-[10px] leading-4 tracking-tight whitespace-nowrap font-bold transition-colors ${isCurrent ? 'text-white' : 'text-gray-600 dark:text-gray-300'}`}>
                                 {money(userMonthTotal)}
                               </span>
                             </div>
@@ -3166,14 +3166,14 @@ function App() {
                     <button
                       key={u.id}
                       onClick={() => setSelectedMonthDetail({ ...selectedMonthDetail, selectedUserId: u.id })}
-                      className={`flex-1 py-3 px-4 rounded-[24px] text-sm font-bold transition-all duration-300 border ${isSelected
+                      className={`flex-1 py-3 px-1 sm:px-4 rounded-[24px] text-sm font-bold transition-all duration-300 border ${isSelected
                         ? 'bg-indigo-600 text-white border-transparent shadow-lg shadow-indigo-200 dark:shadow-none translate-y-[-2px]'
                         : 'bg-white/50 dark:bg-slate-800/50 text-gray-500 border-gray-100 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
                         }`}
                     >
                       <div className="flex flex-col items-center gap-0.5">
                         <span className="text-[11px] uppercase tracking-wider opacity-80">{u.name}</span>
-                        <span className={`text-sm ${isSelected ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'}`}>
+                        <span className={`text-[11px] leading-5 tracking-tight whitespace-nowrap ${isSelected ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'}`}>
                           {money(userMonthTotal)}
                         </span>
                       </div>
@@ -3246,7 +3246,7 @@ function App() {
                             </div>
                             <p className="text-xs text-gray-400 mt-1">{account?.name}</p>
                           </div>
-                          <p className="font-black text-lg ml-3 text-indigo-600 dark:text-indigo-400">
+                          <p className="font-black text-sm whitespace-nowrap ml-2 text-indigo-600 dark:text-indigo-400">
                             {formatTransactionAmount(t)}
                           </p>
                         </div>
