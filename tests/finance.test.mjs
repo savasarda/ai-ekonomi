@@ -1,0 +1,36 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { reconcile, mutations, report } from '../src/lib/finance.js'
+import finance from '../netlify/functions/finance.mjs'
+
+const bank = {date:'2026-12-03',description:'MİGROS',amount:12.34,kind:'expense',installment:''}
+const db = {id:'1',date:bank.date,description:'Migros [kategori:market]',amount:12.34,family_id:'f',account_id:'a',type:'tek cekim',status:1}
+const match = (rows,existing)=>reconcile(rows,existing,'2026-12-01','2026-12-31')
+test('exact before shifted date and each record used once',()=>{
+  assert.deepEqual(match([{...bank,date:'2026-12-02'},bank],[db]).map(x=>x.action),['add','match'])
+  assert.equal(match([bank],[{...db,date:'2026-12-04'}])[0].action,'near')
+})
+test('different installment and refund cannot overwrite an expense',()=>{
+  const rows = match([{...bank,installment:'2/6'},{...bank,kind:'refund'},{...bank,date:'2026-11-30'}],[{...db,description:'Migros (1/6)'}])
+  assert.deepEqual(rows.map(x=>x.action),['add','review','review','remove'])
+  assert.throws(()=>mutations([rows[1]],'a','f'))
+  const [added,removed] = mutations([rows[0],rows[3]],'a','f')
+  assert.equal(removed.status,0)
+  assert.equal(added.amount,12.34)
+  assert.equal(match([{...bank,installment:'2/6'}],[added])[0].action,'match')
+})
+test('correction preserves id and is scoped',()=>{
+  const changes = match([{...bank,amount:56}],[db])
+  assert.deepEqual(mutations(changes,'a','f'),[{...db,amount:56}])
+  assert.throws(()=>mutations(changes,'b','f'))
+})
+test('month comparison uses previous calendar month and excludes income',()=>{
+  const r = {...db,category:'market'}
+  const answer = report({start:'2026-12-01',end:'2026-12-31',category:'market',kind:'expense',comparePrevious:true,group:'category'},
+    [r,r,{...r,type:'gelir'},{...r,date:'2026-11-30'}],{market:'Market'})
+  assert.match(answer,/2 işlem .*24,68/)
+  assert.match(answer,/2026-11-01 .*2026-11-30 .*12,34/)
+})
+test('production handler refuses unauthenticated requests',async()=>{
+  assert.equal((await finance(new Request('https://example.org',{method:'POST'}))).status,401)
+})

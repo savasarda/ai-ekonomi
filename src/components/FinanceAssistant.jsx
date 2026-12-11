@@ -1,0 +1,186 @@
+import { useRef, useState } from 'react'
+import { Sparkles, X, Send, FileCheck2, MessagesSquare } from 'lucide-react'
+import { supabase } from '../lib/supabaseClient'
+import { cents, money, mutations, reconcile, report } from '../lib/finance'
+
+const labels = {add:'Eksik · ekle',remove:'Yalnız uygulamada · kaldır',change:'Tutarı düzelt',near:'Yakın tarih',match:'Eşleşti',review:'Elle incele'}
+const fields = 'id,family_id,account_id,amount,date,description,type,status'
+const input = 'w-full min-w-0 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 p-3 text-sm'
+const primary = 'rounded-xl bg-indigo-600 text-white font-semibold p-3 disabled:opacity-40'
+const today = new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Istanbul'})
+
+async function readFile(file) {
+  if (!file || file.size>3100000) throw Error('En fazla 3 MB dosya seçin.')
+  if (/\.xlsx$/i.test(file.name)) {
+    const {default:read} = await import('read-excel-file/browser')
+    const sheets = await read(file)
+    return {mime:'xlsx',file:JSON.stringify(sheets)}
+  }
+  const data = await new Promise((resolve,reject)=>{
+    const reader = new FileReader()
+    reader.onload = ()=>resolve(reader.result)
+    reader.onerror = ()=>reject(Error('Dosya okunamadı.'))
+    reader.readAsDataURL(file)
+  })
+  return {mime:file.type,file:data.split(',')[1]}
+}
+
+async function ask(body) {
+  const {data:{session}} = await supabase.auth.getSession()
+  const response = await fetch('/.netlify/functions/finance',{method:'POST',
+    headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.access_token}:{})},
+    body:JSON.stringify(body)})
+  const result = await response.json().catch(()=>null)
+  if (!response.ok || !result) throw Error(result?.error || 'Asistan servisine ulaşılamadı.')
+  return result
+}
+
+async function transactions(family,account,start,end) {
+  const rows = []
+  while (true) {
+    let query = supabase.from('transactions').select(fields).eq('family_id',family).eq('status',1).order('id').limit(500)
+    if (account) query = query.eq('account_id',account).gte('date',start).lte('date',end).neq('type','gelir')
+    if (rows.length) query = query.gt('id',rows.at(-1).id)
+    const {data,error} = await query
+    if (error) throw Error('İşlemler alınamadı. Oturumu kontrol edin.')
+    rows.push(...data)
+    if (data.length<500) return rows
+  }
+}
+
+export default function FinanceAssistant({family,accounts,users,categoryOf,categories,clean,refresh,local}) {
+  const dialog = useRef(null)
+  const [mode,setMode] = useState('chat')
+  const [messages,setMessages] = useState([])
+  const [question,setQuestion] = useState('')
+  const [busy,setBusy] = useState(false)
+  const [error,setError] = useState('')
+  const [account,setAccount] = useState('')
+  const [start,setStart] = useState(today.slice(0,8)+'01')
+  const [end,setEnd] = useState(today)
+  const [file,setFile] = useState(null)
+  const [preview,setPreview] = useState(null)
+  const [selected,setSelected] = useState([])
+  const [undo,setUndo] = useState(null)
+  const [notice,setNotice] = useState('')
+  const owner = id=>users.find(u=>u.id===id)?.name
+  const card = accounts.find(a=>a.id===account)
+  const categoryNames = Object.fromEntries(categories.map(c=>[c.id,c.tr]))
+  async function run(fn) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try { await fn() } catch(e) { setError(e.message || 'İşlem tamamlanamadı.') }
+    finally { setBusy(false) }
+  }
+  async function chat() {
+    const plan = await ask({question,previous:messages[0]?.plan})
+    const rows = (await transactions(family)).flatMap(r=>{
+      const cash = r.type==='cash'
+      const a = accounts.find(a=>a.id===r.account_id)
+      const person = owner(cash?r.id.split(':').slice(3).join(':'):a?.userId)
+      if (!person) return []
+      return [{...r,owner:person,card:cash?'Nakit':a?.name,category:categoryOf(r),description:clean(r.description)}]
+    })
+    const answer = report(plan,rows,categoryNames)
+    setMessages(prev=>[{question,answer,plan},...prev].slice(0,12))
+    setQuestion('')
+  }
+  async function scan() {
+    if (!card || !start || !end || start>end) throw Error('Kartı ve ekstre dönemini kontrol edin.')
+    setPreview(null)
+    setNotice('')
+    setSelected([])
+    const {rows} = await ask({...await readFile(file),period:start+'/'+end})
+    if (!rows?.length) throw Error('Ekstrede işlem bulunamadı.')
+    const records = await transactions(family,account,start,end)
+    const items = reconcile(rows,records,start,end)
+    if (!items.some(i=>['match','near','add','change'].includes(i.action))) throw Error('Seçilen dönemde doğrulanabilir harcama yok.')
+    setPreview({items,records})
+  }
+  async function save(reverse=false) {
+    const batch = reverse?undo:null
+    const id = batch?.account || account
+    if (!accounts.some(a=>a.id===id) || local) throw Error('Kayıt için yetkili oturum gerekli.')
+    const changes = reverse?batch.before:mutations(selected,id,family)
+    if (!changes.length || !window.confirm(reverse?'Son mutabakat geri alınsın mı?':card.name+' · '+changes.length+' değişiklik kaydedilsin mi?')) return
+    const current = await transactions(family,id,batch?.start||start,batch?.end||end)
+    const expected = batch?.expected || preview.records
+    const signature = rows=>JSON.stringify([...rows].sort((a,b)=>a.id.localeCompare(b.id)).map(r=>fields.split(',').map(k=>r[k])))
+    if (signature(current)!==signature(expected)) throw Error('Kart kayıtları değişti. Ekstreyi tekrar karşılaştırın.')
+    if (reverse) {
+      const {data,error} = await supabase.from('transactions').select(fields).eq('family_id',family).eq('account_id',id).in('id',batch.after.map(r=>r.id))
+      if (error || signature(data)!==signature(batch.after)) throw Error('Kayıtlar değişti. Geri alma durduruldu.')
+    }
+    const {data,error} = await supabase.from('transactions').upsert(changes).select(fields)
+    if (error || data?.length!==changes.length) throw Error('Kayıt doğrulanamadı. Tekrar denemeden önce ekstreyi yenileyin.')
+    const untouched = current.filter(r=>!changes.some(c=>c.id===r.id))
+    setUndo(reverse?null:{account,start,end,after:data,expected:[...untouched,...data.filter(r=>r.status===1)],
+      before:changes.map(c=>current.find(r=>r.id===c.id)||{...c,status:0})})
+    setPreview(null)
+    setSelected([])
+    setNotice(reverse?'Son mutabakat geri alındı.':changes.length+' değişiklik kaydedildi.')
+    await refresh()
+  }
+  return <>
+    <button aria-label="Finans asistanı" title="Finans asistanı" onClick={()=>dialog.current.showModal()}
+      className="fixed right-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-30 rounded-full bg-indigo-600 text-white p-3.5 shadow-lg hover:bg-indigo-700"><Sparkles size={22}/></button>
+    <dialog ref={dialog} className="m-auto w-[94vw] max-w-lg max-h-[88dvh] rounded-3xl bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-white backdrop:bg-slate-950/50 shadow-2xl"
+      onTouchStart={e=>e.stopPropagation()} onTouchEnd={e=>e.stopPropagation()}>
+      <div className="sticky top-0 z-10 bg-white dark:bg-slate-800 p-4 space-y-3">
+        <div className="flex items-center gap-2"><Sparkles className="text-indigo-500"/><h2 className="font-bold grow">Finans asistanı</h2>
+          <button aria-label="Kapat" onClick={()=>dialog.current.close()}><X/></button></div>
+        <div className="flex gap-1 rounded-xl bg-slate-100 dark:bg-slate-900 p-1">
+          {['chat','bank'].map(m=><button key={m} disabled={busy} onClick={()=>{setMode(m);setError('');if(m==='chat') setFile(null)}}
+            className={'flex flex-1 items-center justify-center gap-1 rounded-lg py-2 text-sm font-semibold '+(m===mode?'bg-indigo-600 text-white':'')}>
+            {m==='chat'?<><MessagesSquare size={16}/>Sohbet</>:<><FileCheck2 size={16}/>Mutabakat</>}</button>)}
+        </div>
+      </div>
+      <div className="p-4 space-y-3 text-sm">
+        {local && <p>Yerel deneme · Mutabakat kaydı kapalı.</p>}
+        {mode==='chat'?<>
+          <p>Harcama, taksit veya kayıtlı gelirlerini sor. Soru OpenAI’a gider, hesaplama cihazında yapılır.</p>
+          <form className="flex gap-2" onSubmit={e=>{e.preventDefault();run(chat)}}>
+            <input className={input} value={question} maxLength={1200} disabled={busy} onChange={e=>setQuestion(e.target.value)} placeholder="Bu ay markete ne kadar harcadık?"/>
+            <button className={primary} disabled={!question.trim()||busy} aria-label="Gönder"><Send size={18}/></button>
+          </form>
+          {!messages.length && ['Geçen ay en çok hangi işyerlerine harcadım?','Bu ayki taksitlerimi kartlara göre göster','Bu ay giderlerimi geçen ayla karşılaştır'].map(q=>
+            <button className={input+' text-left'} key={q} disabled={busy} onClick={()=>setQuestion(q)}>{q}</button>)}
+        </>:<fieldset disabled={busy} className="space-y-3 min-w-0">
+          <select aria-label="Kart" className={input} value={account} onChange={e=>{setAccount(e.target.value);setPreview(null)}}>
+            <option value="">Kart seç</option>{accounts.map(a=><option key={a.id} value={a.id}>{owner(a.userId)} · {a.name}</option>)}
+          </select>
+          <div className="grid grid-cols-2 gap-2">
+            <label>Başlangıç<input type="date" className={input} value={start} onChange={e=>{setStart(e.target.value);setPreview(null)}}/></label>
+            <label>Hesap kesimi<input type="date" className={input} value={end} onChange={e=>{setEnd(e.target.value);setPreview(null)}}/></label>
+          </div>
+          <p>PDF, XLSX veya görsel · En fazla 3 MB. Karşılaştırınca belge OpenAI’a gönderilir. Kart numarası gibi hassas bilgileri önce gizle.</p>
+          <input type="file" className={input} accept=".pdf,.xlsx,.png,.jpeg,.jpg,.webp" onChange={e=>{setFile(e.target.files[0]);setPreview(null)}}/>
+          <button className={primary+' w-full'} disabled={!file||!card} onClick={()=>run(scan)}>Ekstreyi karşılaştır</button>
+          {notice && <p role="status">{notice}</p>}
+          {undo && <button className="underline" onClick={()=>run(()=>save(true))}>Son mutabakatı geri al · {accounts.find(a=>a.id===undo.account)?.name} · {undo.start} – {undo.end}</button>}
+        </fieldset>}
+        {busy && <p role="status">İşleniyor…</p>}
+        {error && <p role="alert" className="text-red-500">{error}</p>}
+        {mode==='chat' && messages.map((m,i)=><div key={i} className={input+' break-words'}><b>{m.question}</b><p className="whitespace-pre-line mt-2">{m.answer}</p></div>)}
+        {mode==='bank' && preview && <>
+          <p>Yalnızca seçtiğin kayıtlar değişir. Eksik okunan satırları, tarihleri ve iadeleri kontrol et. Kaldırılan kayıtlar pasife alınır. Son işlemi bu ekrandan ayrılmadan geri alabilirsin.</p>
+          {Object.entries(labels).map(([action,label])=>{
+            const items = preview.items.filter(i=>i.action===action)
+            if (!items.length) return null
+            const editable = ['add','change','remove'].includes(action)
+            return <details key={action} open={action!=='match'} className={input}>
+              <summary className="font-semibold cursor-pointer">{label} ({items.length})</summary>
+              {items.map((item,i)=><label key={i} className="flex gap-2 py-3 border-b border-slate-200 items-center">
+                {editable && <input type="checkbox" disabled={busy||local} checked={selected.includes(item)} onChange={e=>setSelected(e.target.checked?[...selected,item]:selected.filter(s=>s!==item))}/>}
+                <span className="flex-1 break-words min-w-0">{clean(item.row.description)} {item.row.installment}<small className="block">{item.row.date} {action==='near' && '↔ '+item.old.date} {item.row.kind==='refund' && '· İade'}</small></span>
+                <span>{action==='change' && money(cents(item.old))+' → '}{money(cents(item.row))}</span>
+              </label>)}
+            </details>
+          })}
+          <button className={primary+' w-full sticky bottom-2'} disabled={busy||local||!selected.length} onClick={()=>run(()=>save())}>Seçilenleri uygula ({selected.length})</button>
+        </>}
+      </div>
+    </dialog>
+  </>
+}

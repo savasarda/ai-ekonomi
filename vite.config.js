@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
+import { analyze } from './netlify/functions/finance.mjs'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
@@ -9,6 +10,26 @@ export default defineConfig({
     'import.meta.env.VITE_DEPLOY_ID': JSON.stringify(process.env.DEPLOY_ID || '')
   },
   plugins: [
+    {
+      name: 'finance-local', apply: 'serve',
+      configureServer(server) {
+        const env = loadEnv(server.config.mode, process.cwd(), 'OPENAI_')
+        server.middlewares.use('/.netlify/functions/finance', async (req, res) => {
+          const host = req.headers.host
+          if (req.method !== 'POST' || !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress) ||
+            !/^(localhost|127\.0\.0\.1):\d+$/.test(host) || req.headers.origin !== 'http://'+host ||
+            req.headers['content-type'] !== 'application/json') return res.writeHead(403).end()
+          let body = ''
+          req.setEncoding('utf8')
+          for await (const chunk of req) {
+            body += chunk
+            if (body.length>4300000) return res.writeHead(413).end()
+          }
+          const result = await analyze(new Request('http://'+host,{method:'POST',body}),env,'local')
+          res.writeHead(result.status,Object.fromEntries(result.headers)).end(await result.text())
+        })
+      }
+    },
     react(),
     VitePWA({
       registerType: 'autoUpdate',

@@ -1,4 +1,5 @@
 import CashAdjustment from './components/CashAdjustment'
+import FinanceAssistant from './components/FinanceAssistant'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from './lib/supabaseClient'
 import { logger } from './lib/logger'
@@ -2587,6 +2588,12 @@ function App() {
     return <FamilySetup />
   }
 
+  const assistant = <FinanceAssistant key={profile.id + profile.family_id}
+    family={profile.family_id} accounts={activeAccounts.filter(a => isAuthorized(a.userId))}
+    users={activeUsers.filter(u => isAuthorized(u.id))} categoryOf={getStoredTransactionCategory}
+    categories={expenseCategories} clean={getDisplayDescription} refresh={fetchInitialData}
+    local={isLocalRuntime || !session?.access_token} />
+
   // Render Welcome Screen
   if (currentView === 'welcome') {
     return (
@@ -2621,6 +2628,7 @@ function App() {
           </div>
         )}
 
+        {assistant}
         <WelcomeScreen
           onNavigate={setCurrentView}
           darkMode={darkMode}
@@ -5305,6 +5313,7 @@ function App() {
           />
       )}
 
+      {assistant}
       <SettingsModal
         isOpen={showSettingsModal}
         onClose={() => setShowSettingsModal(false)}
