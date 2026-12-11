@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Sparkles, X, Send, FileCheck2, MessagesSquare } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 import { cents, money, mutations, reconcile, report } from '../lib/finance'
@@ -56,6 +56,8 @@ async function transactions(family,account,start,end) {
 
 export default function FinanceAssistant({family,accounts,users,categoryOf,categories,clean,refresh,local}) {
   const dialog = useRef(null)
+  const history = useRef(null)
+  const composer = useRef(null)
   const [mode,setMode] = useState('chat')
   const [messages,setMessages] = useState([])
   const [question,setQuestion] = useState('')
@@ -69,6 +71,30 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
   const [selected,setSelected] = useState([])
   const [undo,setUndo] = useState(null)
   const [notice,setNotice] = useState('')
+  useLayoutEffect(()=>{
+    if (mode==='chat' && history.current) history.current.scrollTop=history.current.scrollHeight
+  },[messages,mode,busy,error])
+  useLayoutEffect(()=>{
+    if (mode!=='chat') return
+    const panel=dialog.current
+    const list=history.current
+    const viewport=window.visualViewport
+    function resize() {
+      const mobile=window.innerWidth<640
+      panel.style.height=mobile && viewport ? viewport.height+'px' : ''
+      panel.style.top=mobile && viewport ? viewport.offsetTop+'px' : ''
+      if (panel.open) list.scrollTop=list.scrollHeight
+    }
+    resize()
+    viewport?.addEventListener('resize',resize)
+    window.addEventListener('resize',resize)
+    return ()=>{
+      viewport?.removeEventListener('resize',resize)
+      window.removeEventListener('resize',resize)
+      panel.style.height=''
+      panel.style.top=''
+    }
+  },[mode])
   const owner = id=>users.find(u=>u.id===id)?.name
   const card = accounts.find(a=>a.id===account)
   const categoryNames = Object.fromEntries(categories.map(c=>[c.id,c.tr]))
@@ -133,9 +159,11 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
   return <>
     <button aria-label="Finans asistanı" title="Finans asistanı" onClick={()=>dialog.current.showModal()}
       className="fixed right-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-30 rounded-full bg-indigo-600 text-white p-3.5 shadow-lg hover:bg-indigo-700"><Sparkles size={22}/></button>
-    <dialog ref={dialog} className="m-auto w-[94vw] max-w-lg max-h-[88dvh] rounded-3xl bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-white backdrop:bg-slate-950/50 shadow-2xl"
+    <dialog ref={dialog} className={'m-auto bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-white backdrop:bg-slate-950/50 shadow-2xl '+(mode==='chat'
+      ? 'open:flex flex-col overflow-hidden w-screen max-w-full h-dvh max-h-dvh max-sm:bottom-auto max-sm:mt-0 sm:w-[94vw] sm:max-w-3xl sm:h-[92dvh] sm:rounded-3xl'
+      : 'w-[94vw] max-w-lg max-h-[88dvh] rounded-3xl')}
       onTouchStart={e=>e.stopPropagation()} onTouchEnd={e=>e.stopPropagation()}>
-      <div className="sticky top-0 z-10 bg-white dark:bg-slate-800 p-4 space-y-3">
+      <div className="sticky top-0 z-10 shrink-0 bg-white dark:bg-slate-800 p-4 pt-[max(1rem,env(safe-area-inset-top))] space-y-3">
         <div className="flex items-center gap-2"><Sparkles className="text-indigo-500"/><h2 className="font-bold grow">Finans asistanı</h2>
           <button aria-label="Kapat" onClick={()=>dialog.current.close()}><X/></button></div>
         <div className="flex gap-1 rounded-xl bg-slate-100 dark:bg-slate-900 p-1">
@@ -144,16 +172,19 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
             {m==='chat'?<><MessagesSquare size={16}/>Sohbet</>:<><FileCheck2 size={16}/>Mutabakat</>}</button>)}
         </div>
       </div>
-      <div className="p-4 space-y-3 text-sm">
+      <div ref={history} className={'p-4 space-y-3 text-sm '+(mode==='chat'?'min-h-0 flex-1 overflow-y-auto overscroll-contain sm:p-6':'')}>
         {local && <p>Yerel deneme · Mutabakat kaydı kapalı.</p>}
         {mode==='chat'?<>
-          <p>Harcama, taksit veya kayıtlı gelirlerini sor. Soru OpenAI’a gider, hesaplama cihazında yapılır.</p>
-          <form className="flex gap-2" onSubmit={e=>{e.preventDefault();run(chat)}}>
-            <input className={input} value={question} maxLength={1200} disabled={busy} onChange={e=>setQuestion(e.target.value)} placeholder="Bu ay markete ne kadar harcadık?"/>
-            <button className={primary} disabled={!question.trim()||busy} aria-label="Gönder"><Send size={18}/></button>
-          </form>
-          {!messages.length && ['Geçen ay en çok hangi işyerlerine harcadım?','Bu ayki taksitlerimi kartlara göre göster','Bu ay giderlerimi geçen ayla karşılaştır'].map(q=>
-            <button className={input+' text-left'} key={q} disabled={busy} onClick={()=>setQuestion(q)}>{q}</button>)}
+          <p className="text-xs text-slate-500 dark:text-slate-400">Sorun OpenAI’a gönderilir. Hesaplamalar cihazında yapılır.</p>
+          {!messages.length && !question.trim() && !busy && ['Geçen ay en çok hangi işyerlerine harcadım?','Bu ayki taksitlerimi kartlara göre göster','Bu ay giderlerimi geçen ayla karşılaştır'].map(q=>
+            <button className={input+' text-left hover:border-indigo-400'} key={q} onClick={()=>{setQuestion(q);composer.current.focus()}}>{q}</button>)}
+          <div role="log" aria-label="Sohbet geçmişi" className="space-y-5 leading-relaxed [overflow-wrap:anywhere]">
+            {[...messages].reverse().map((m,i)=><div key={i} className="space-y-3">
+              <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-indigo-600 px-4 py-3 text-white">{m.question}</p>
+              <p className="w-fit max-w-[95%] whitespace-pre-line rounded-2xl rounded-bl-sm bg-white px-4 py-3 shadow-sm dark:bg-slate-800">{m.answer}</p>
+            </div>)}
+            {busy && <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-indigo-600 px-4 py-3 text-white">{question}</p>}
+          </div>
         </>:<fieldset disabled={busy} className="space-y-3 min-w-0">
           <select aria-label="Kart" className={input} value={account} onChange={e=>{setAccount(e.target.value);setPreview(null)}}>
             <option value="">Kart seç</option>{accounts.map(a=><option key={a.id} value={a.id}>{owner(a.userId)} · {a.name}</option>)}
@@ -170,7 +201,6 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
         </fieldset>}
         {busy && <p role="status">İşleniyor…</p>}
         {error && <p role="alert" className="text-red-500">{error}</p>}
-        {mode==='chat' && messages.map((m,i)=><div key={i} className={input+' break-words'}><b>{m.question}</b><p className="whitespace-pre-line mt-2">{m.answer}</p></div>)}
         {mode==='bank' && preview && <>
           <div className={input+' space-y-1'}>
             <p>Ekstre harcamaları · {money(preview.bankTotal)}</p>
@@ -200,6 +230,12 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
           <button className={primary+' w-full sticky bottom-2'} disabled={busy||local||!selected.length} onClick={()=>run(()=>save())}>Seçilenleri uygula ({selected.length})</button>
         </>}
       </div>
+      {mode==='chat' && <form className="flex shrink-0 gap-2 border-t border-slate-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 dark:border-slate-700 dark:bg-slate-800"
+        onSubmit={e=>{e.preventDefault();if(question.trim()&&!busy) run(chat)}}>
+        <input ref={composer} className={input+' text-base! focus:outline-indigo-500'} aria-label="Mesaj" value={busy?'':question} maxLength={1200} readOnly={busy}
+          onChange={e=>setQuestion(e.target.value)} placeholder={busy?'Yanıt hazırlanıyor…':'Mesajını yaz…'}/>
+        <button className={primary} disabled={!question.trim()||busy} aria-label="Gönder"><Send size={20}/></button>
+      </form>}
     </dialog>
   </>
 }
