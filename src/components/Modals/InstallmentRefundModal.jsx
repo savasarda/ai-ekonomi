@@ -70,12 +70,12 @@ export default function InstallmentRefundModal({ purchase, today, copy, money, d
               {copy.available} · {money(purchase.remainingCents / 100)}
             </small>
           </label>
-          <div className="flex gap-3">
-            <label className="min-w-0 flex-1 space-y-1 text-sm font-semibold">
+          <div className="grid grid-cols-1 gap-3">
+            <label className="min-w-0 space-y-1 text-sm font-semibold">
               <span>{mode === 'single' ? copy.date : copy.firstDate}</span>
-              <input className={field} type="date" required value={date} onChange={event => setDate(event.target.value)} />
+              <input className={`${field} block min-w-0 max-w-full`} type="date" required value={date} onChange={event => setDate(event.target.value)} />
             </label>
-            {mode === 'installments' && <label className="w-28 space-y-1 text-sm font-semibold">
+            {mode === 'installments' && <label className="min-w-0 space-y-1 text-sm font-semibold">
               <span>{copy.count}</span>
               <input className={field} type="number" min="2" max="120" required value={count} onChange={event => setCount(event.target.value)} />
             </label>}
