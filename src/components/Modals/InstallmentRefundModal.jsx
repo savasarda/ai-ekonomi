@@ -73,7 +73,15 @@ export default function InstallmentRefundModal({ purchase, today, copy, money, d
           <div className="grid grid-cols-1 gap-3">
             <label className="min-w-0 space-y-1 text-sm font-semibold">
               <span>{mode === 'single' ? copy.date : copy.firstDate}</span>
-              <input className={`${field} block min-w-0 max-w-full`} type="date" required value={date} onChange={event => setDate(event.target.value)} />
+              <span className={`${field} block min-w-0 overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500`}>
+                <input
+                  className="block h-5 w-full min-w-0 max-w-full appearance-none rounded-none bg-transparent p-0 leading-5 outline-none [&::-webkit-date-and-time-value]:min-w-0 [&::-webkit-date-and-time-value]:text-left"
+                  type="date"
+                  required
+                  value={date}
+                  onChange={event => setDate(event.target.value)}
+                />
+              </span>
             </label>
             {mode === 'installments' && <label className="min-w-0 space-y-1 text-sm font-semibold">
               <span>{copy.count}</span>
