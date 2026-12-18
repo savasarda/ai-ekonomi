@@ -16,7 +16,7 @@ import SettingsModal from './components/Modals/SettingsModal'
 
 import { moneyTips } from './data/moneyTips'
 import { requestNotificationPermission } from './lib/firebase'
-import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, Settings, Eye, EyeOff, Home, Repeat, History } from 'lucide-react'
+import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, Settings, Eye, EyeOff, Home, Repeat, History, Undo2 } from 'lucide-react'
 
 import WelcomeScreen from './components/WelcomeScreen'
 import NeedsList from './components/NeedsList'
@@ -3101,6 +3101,9 @@ function App() {
 
   // Render Budget Detail View
   if (currentView === 'budgetDetail') {
+    const refundAccount = editingTransaction && isInstallmentPurchase(editingTransaction)
+      ? activeAccounts.find(account => account.id === editingTransaction.accountId && isAuthorized(account.userId))
+      : null
     return (
       <div
         className="fixed inset-0 bg-[#F2F4F8] dark:bg-slate-950 z-[100] flex flex-col animate-in slide-in-from-right duration-300"
@@ -3337,12 +3340,6 @@ function App() {
                             setShowExtractModal(true)
                           }}>{language === 'en' ? 'Edit in statement' : 'Ekstre’den düzenle'}</button> :
                           <div className="flex items-center gap-1">
-                             {account && isInstallmentPurchase(t) && isAuthorized(account.userId) && (
-                               <button type="button" onClick={() => openInstallmentRefund(t, account)}
-                                 className="rounded-xl bg-indigo-50 px-2.5 py-2 text-xs font-bold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
-                                 {refundCopy.add}
-                               </button>
-                             )}
                              {!isRefund(t) && <button
                               onClick={() => handleEditTransaction(t)}
                               className="p-2 rounded-xl bg-gray-50 dark:bg-slate-700 text-gray-400 dark:text-gray-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
@@ -3503,7 +3500,7 @@ function App() {
                           placeholder="0"
                           value={amount}
                           onChange={e => setAmount(e.target.value)}
-                          autoFocus
+                          autoFocus={!refundAccount}
                           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (amount) { e.target.blur(); setTransactionStep(2); } } }}
                         />
                       </div>
@@ -3683,6 +3680,13 @@ function App() {
                       </button>
                     </div>
                   )}
+                  {refundAccount && (
+                    <button type="button" aria-label={refundCopy.add}
+                      onClick={() => openInstallmentRefund(editingTransaction, refundAccount)}
+                      className="mt-3 ml-auto flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-300">
+                      <Undo2 size={20} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               </form>
             </div>
@@ -3714,7 +3718,12 @@ function App() {
             copy={refundCopy}
             money={money}
             dateLabel={dateLabel}
-            onSave={saveInstallmentRefund}
+            onSave={async (purchase, schedule, refundId) => {
+              await saveInstallmentRefund(purchase, schedule, refundId)
+              setShowAddModal(false)
+              setEditingTransaction(null)
+              setTransactionStep(1)
+            }}
             onClose={() => setRefundPurchase(null)}
           />
         )}
