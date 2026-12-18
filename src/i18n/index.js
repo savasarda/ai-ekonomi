@@ -24,6 +24,24 @@ export const detectInitialLanguage = () => {
 };
 
 export const translations = {
+  refund: {
+    tr: {
+      add: 'İade Ekle', purchase: 'Alışveriş', refund: 'İade', method: 'İade şekli',
+      single: 'Tek seferde iade', installments: 'Taksitli iade', amount: 'Toplam iade tutarı',
+      available: 'İade edilebilir tutar', date: 'İade tarihi', firstDate: 'İlk iade tarihi',
+      count: 'Taksit sayısı', exceeds: 'İade tutarı, alışverişin kalan iade edilebilir tutarını aşıyor.',
+      schedule: 'İade planı', error: 'İade kaydedilemedi. Tekrar dene.',
+      cancel: 'Vazgeç', saving: 'Kaydediliyor…', save: 'İadeyi kaydet'
+    },
+    en: {
+      add: 'Add refund', purchase: 'Purchase', refund: 'Refund', method: 'Refund method',
+      single: 'One-time refund', installments: 'Refund in installments', amount: 'Total refund amount',
+      available: 'Available to refund', date: 'Refund date', firstDate: 'First refund date',
+      count: 'Installments', exceeds: 'The refund exceeds the remaining refundable amount.',
+      schedule: 'Refund schedule', error: 'The refund could not be saved. Try again.',
+      cancel: 'Cancel', saving: 'Saving…', save: 'Save refund'
+    }
+  },
   app: {
     tr: {
       back: 'Geri',

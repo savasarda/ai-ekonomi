@@ -1,4 +1,6 @@
 import CashAdjustment from './components/CashAdjustment'
+import InstallmentRefundModal from './components/Modals/InstallmentRefundModal'
+import { installmentPurchaseKey, installmentSuffix, isInstallmentPurchase, isRefund } from './lib/installmentRefund'
 import FinanceAssistant from './components/FinanceAssistant'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from './lib/supabaseClient'
@@ -119,6 +121,7 @@ function App() {
 
 
   const [showAddModal, setShowAddModal] = useState(false)
+  const [refundPurchase, setRefundPurchase] = useState(null)
   const [showLimitModal, setShowLimitModal] = useState(false)
   const [showSubscriptionModal, setShowSubscriptionModal] = useState(false)
   const [editingSubscription, setEditingSubscription] = useState(null)
@@ -325,6 +328,7 @@ function App() {
   }, [currency])
 
   const t = appCopy[language] || appCopy.tr
+  const refundCopy = translations.refund[language] || translations.refund.tr
   const money = useCallback((value, options = {}) => formatMoney(value, { language, currency, ...options }), [language, currency])
   const dateLabel = useCallback((value, options = {}) => formatDate(value, { language, ...options }), [language])
   const currencySymbol = getCurrencySymbol(currency)
@@ -895,7 +899,7 @@ function App() {
   }
 
   const getDisplayDescription = (value) => {
-    return (value || '').replace(/\s*\[(abonelik|tekrar|kategori|taksit|gelir):[^\]]+\]/g, '').trim()
+    return (value || '').replace(/\s*\[(abonelik|tekrar|kategori|taksit|gelir|iade):[^\]]+\]/g, '').trim()
   }
 
   const expenseCategories = [
@@ -971,7 +975,7 @@ function App() {
   const isExpenseTransaction = (transaction) => !isIncomeTransaction(transaction)
   const getSignedTransactionAmount = (transaction) => isIncomeTransaction(transaction) ? transaction.amount : -transaction.amount
   const formatTransactionAmount = (transaction) => `${isIncomeTransaction(transaction) ? '+' : ''}${money(transaction.amount)}`
-  const getTransactionAmountClass = (transaction) => isIncomeTransaction(transaction)
+  const getTransactionAmountClass = (transaction) => isIncomeTransaction(transaction) || isRefund(transaction)
     ? 'text-green-600 dark:text-green-400'
     : 'text-indigo-600 dark:text-indigo-400'
 
@@ -1251,16 +1255,16 @@ function App() {
     })
   }
 
-  const saveTransactionToSupabase = async (transaction) => {
+  const saveTransactionsToSupabase = async (transactions) => {
     if (!isSupabaseConfigured || !profile?.family_id) return { ok: true }
     if (isLocalRuntime || profile.family_id === '11111111-1111-1111-1111-111111111111') return { ok: true }
 
-    const payload = {
-      ...toSnakeCase(transaction),
-      family_id: profile.family_id
-    }
-    delete payload.category
-    delete payload.source
+    const payload = transactions.map(transaction => {
+      const row = { ...toSnakeCase(transaction), family_id: profile.family_id }
+      delete row.category
+      delete row.source
+      return row
+    })
 
     const { error } = await supabase.from('transactions').upsert(payload)
     if (error) {
@@ -1269,6 +1273,44 @@ function App() {
     }
 
     return { ok: true }
+  }
+
+  const saveTransactionToSupabase = transaction => saveTransactionsToSupabase([transaction])
+
+  const openInstallmentRefund = (transaction, account) => {
+    const displayDescription = getDisplayDescription(transaction.description)
+    const key = installmentPurchaseKey(transaction, displayDescription)
+    const cardTransactions = data.transactions.filter(item => item.accountId === account.id)
+    const purchaseCents = Math.round(cardTransactions
+      .filter(item => isInstallmentPurchase(item) && installmentPurchaseKey(item, getDisplayDescription(item.description)) === key)
+      .reduce((sum, item) => sum + Number(item.amount), 0) * 100)
+    const refundedCents = cardTransactions
+      .filter(item => item.status !== 0 && isRefund(item) && item.description?.includes(`[iade:${key}]`))
+      .reduce((sum, item) => sum + Math.round(-item.amount * 100), 0)
+    setRefundPurchase({
+      key,
+      accountId: account.id,
+      accountName: account.name,
+      name: displayDescription.replace(installmentSuffix, '').trim() || refundCopy.purchase,
+      remainingCents: Math.max(0, purchaseCents - refundedCents)
+    })
+  }
+
+  const saveInstallmentRefund = async (purchase, schedule, refundId) => {
+    const rows = schedule.map((item, index) => ({
+      ...item,
+      id: `refund-${refundId}-${index}`,
+      accountId: purchase.accountId,
+      description: `${refundCopy.refund} · ${purchase.name} [iade:${purchase.key}]${
+        schedule.length > 1 ? ` (${index + 1}/${schedule.length})` : ''
+      }`,
+      type: 'refund',
+      status: 1
+    }))
+    const result = await saveTransactionsToSupabase(rows)
+    if (!result.ok) throw new Error(result.message)
+    const rowIds = new Set(rows.map(item => item.id))
+    setData(prev => ({ ...prev, transactions: [...prev.transactions.filter(item => !rowIds.has(item.id)), ...rows] }))
   }
 
   const softDeleteTransactionFromSupabase = async (transactionId) => {
@@ -1747,7 +1789,7 @@ function App() {
       .filter(transaction => transaction.status === 1)
       .forEach(transaction => {
         const monthKey = transaction.date?.slice(0, 7)
-        if (monthKey && monthKey < currentMonth) months.add(monthKey)
+        if (monthKey && (monthKey < currentMonth || isRefund(transaction))) months.add(monthKey)
       })
 
     return Array.from(months).sort((a, b) => b.localeCompare(a))
@@ -1778,6 +1820,7 @@ function App() {
 
     const topTransactions = transactions
       .filter(isExpenseTransaction)
+      .filter(item => !isRefund(item))
       .sort((a, b) => b.amount - a.amount)
       .slice(0, 5)
 
@@ -1799,12 +1842,9 @@ function App() {
     setData(prev => ({ ...prev, transactions: [...prev.transactions.filter(t => t.id !== id), row] }))
   }
   const purchaseExpenses = monthlyReport.transactions.filter(item =>
-    item.type !== 'cash' && isExpenseTransaction(item) && !getRecurringTransactionLabel(item.type) &&
+    item.type !== 'cash' && !isRefund(item) && isExpenseTransaction(item) && !getRecurringTransactionLabel(item.type) &&
     !/\[(?:tekrar|abonelik):/.test(item.description || '')
   ).sort((a, b) => b.amount - a.amount)
-  const installmentSuffix = /\s*\((\d+)\/(\d+)\)\s*$/
-  const isInstallmentPurchase = item => item.type === 'taksitli' ||
-    item.description?.includes('[taksit:') || installmentSuffix.test(item.description || '')
   const oneOffExpenses = purchaseExpenses.filter(item => !isInstallmentPurchase(item))
   const monthInstallments = purchaseExpenses.filter(isInstallmentPurchase)
   const installmentTotal = monthInstallments.reduce((sum, item) => sum + item.amount, 0)
@@ -1924,6 +1964,9 @@ function App() {
     }
 
     if (editingTransaction) {
+      const installmentMarker = editingTransaction.description?.match(/\[taksit:[^\]]+\]/)?.[0]
+      const installmentSequence = editingTransaction.description?.match(installmentSuffix)?.[0].trim()
+      const updatedDescription = [withCategoryMarker(description, transactionCategory), installmentMarker, installmentSequence].filter(Boolean).join(' ')
       setData(prev => ({
         ...prev,
         transactions: shouldCreateInstallments
@@ -1932,7 +1975,7 @@ function App() {
               ...transaction,
               amount: amountVal,
               date,
-              description: withCategoryMarker(description, transactionCategory),
+              description: updatedDescription,
               accountId: newAccount,
               category: transactionCategory || inferTransactionCategory(description)
             } : transaction)
@@ -3017,6 +3060,7 @@ function App() {
                 {items.map(item => {
                   const account = reportAccounts.find(acc => acc.id === item.accountId)
                   const isIncome = isIncomeTransaction(item)
+                  const isCredit = isIncome || isRefund(item)
                   const categoryMeta = getCategoryMeta(item.category || inferTransactionCategory(item.description, item.type), item.type)
                   return (
                     <div key={item.id} className="bg-white dark:bg-slate-900 rounded-3xl p-4 border border-gray-100 dark:border-slate-800 flex items-center justify-between gap-4 shadow-sm">
@@ -3029,14 +3073,14 @@ function App() {
                           {isIncome && (
                             <span className="px-2 py-0.5 rounded-full bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-300 text-[9px] font-black uppercase tracking-wide">{t.income}</span>
                           )}
-                          {!isIncome && (
+                          {!isCredit && (
                             <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wide border ${categoryMeta.className}`}>{categoryMeta.label}</span>
                           )}
                         </div>
                         <p className="text-[11px] font-bold text-gray-400">{account?.name || t.noAccount}</p>
                       </div>
-                      <p className={`font-black text-sm shrink-0 ${isIncome ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}>
-                        {isIncome ? '+' : '-'}{formatCurrencyCompact(item.amount)}
+                      <p className={`font-black text-sm shrink-0 ${isCredit ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}>
+                        {isCredit ? '+' : '-'}{formatCurrencyCompact(Math.abs(item.amount))}
                       </p>
                     </div>
                   )
@@ -3130,7 +3174,7 @@ function App() {
                       <div className={`h-2.5 rounded-full overflow-hidden mb-5 relative z-10 ${isCurrent ? 'bg-white/10' : 'bg-gray-100 dark:bg-slate-900'}`}>
                         <div
                           className={`h-full rounded-full transition-all duration-1000 ${isOverLimit ? 'bg-red-400' : (isCurrent ? 'bg-white' : 'bg-gradient-to-r from-indigo-400 to-purple-400')}`}
-                          style={{ width: `${Math.min((item.total / totalLimit) * 100, 100)}%` }}
+                          style={{ width: `${totalLimit > 0 ? Math.max(0, Math.min((item.total / totalLimit) * 100, 100)) : 0}%` }}
                         ></div>
                       </div>
 
@@ -3270,13 +3314,13 @@ function App() {
                               {getRecurringTransactionLabel(t.type) && (
                                 <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 text-[9px] font-black uppercase tracking-wide border border-indigo-100 dark:border-indigo-800/50">{getRecurringTransactionLabel(t.type)}</span>
                               )}
-                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wide border ${categoryMeta.className}`}>{categoryMeta.label}</span>
+                               {!isRefund(t) && <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wide border ${categoryMeta.className}`}>{categoryMeta.label}</span>}
                             </div>
                             <p className="text-xs text-gray-400 mt-1">{t.type === 'cash'
                               ? [language === 'en' ? 'Cash expense' : 'Nakit gider', activeUsers.find(u => u.id === account?.userId)?.name, dateLabel(t.date, { month: 'long', year: 'numeric' })].join(' · ')
                               : account?.name}</p>
                           </div>
-                          <p className="font-black text-sm whitespace-nowrap ml-2 text-indigo-600 dark:text-indigo-400">
+                           <p className={`font-black text-sm whitespace-nowrap ml-2 ${getTransactionAmountClass(t)}`}>
                             {formatTransactionAmount(t)}
                           </p>
                         </div>
@@ -3293,12 +3337,18 @@ function App() {
                             setShowExtractModal(true)
                           }}>{language === 'en' ? 'Edit in statement' : 'Ekstre’den düzenle'}</button> :
                           <div className="flex items-center gap-1">
-                            <button
+                             {account && isInstallmentPurchase(t) && isAuthorized(account.userId) && (
+                               <button type="button" onClick={() => openInstallmentRefund(t, account)}
+                                 className="rounded-xl bg-indigo-50 px-2.5 py-2 text-xs font-bold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                                 {refundCopy.add}
+                               </button>
+                             )}
+                             {!isRefund(t) && <button
                               onClick={() => handleEditTransaction(t)}
                               className="p-2 rounded-xl bg-gray-50 dark:bg-slate-700 text-gray-400 dark:text-gray-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
                             >
                               <Edit2 size={16} />
-                            </button>
+                             </button>}
                             <button
                               onClick={() => handleDeleteTransaction(t.id)}
                               className="p-2 rounded-xl bg-gray-50 dark:bg-slate-700 text-gray-400 dark:text-gray-300 hover:bg-red-50 dark:hover:bg-red-900/30 hover:text-red-600 dark:hover:text-red-400 transition-colors"
@@ -3655,6 +3705,18 @@ function App() {
               </div>
             </div>
           </div>
+        )}
+
+        {refundPurchase && (
+          <InstallmentRefundModal
+            purchase={refundPurchase}
+            today={formatDateKey(getIstanbulToday())}
+            copy={refundCopy}
+            money={money}
+            dateLabel={dateLabel}
+            onSave={saveInstallmentRefund}
+            onClose={() => setRefundPurchase(null)}
+          />
         )}
 
         {showDeleteConfirmModal && !showIncomeModal && (
