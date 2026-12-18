@@ -51,7 +51,7 @@ export default function InstallmentRefundModal({ purchase, today, copy, money, d
     <dialog ref={dialog} aria-labelledby="refund-title" onCancel={event => {
       event.preventDefault()
       if (!submitting.current) onClose()
-    }} className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-3xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/60 dark:bg-slate-800 dark:text-white">
+    }} className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-md touch-pan-y overflow-x-hidden overflow-y-auto overscroll-none rounded-3xl bg-white p-5 text-slate-900 shadow-xl backdrop:touch-none backdrop:bg-slate-950/60 dark:bg-slate-800 dark:text-white">
       <h2 id="refund-title" className="text-xl font-black">{copy.add}</h2>
       <p className="mb-4 mt-1 text-sm text-slate-500 dark:text-slate-300">{purchase.name} · {purchase.accountName}</p>
       <form onSubmit={submit} className="space-y-4">
@@ -84,7 +84,7 @@ export default function InstallmentRefundModal({ purchase, today, copy, money, d
         {exceedsRemaining && <p role="alert" className="text-sm text-red-600 dark:text-red-300">
           {copy.exceeds}
         </p>}
-        {schedule.length > 0 && !exceedsRemaining && <ul aria-label={copy.schedule} className="max-h-36 space-y-1 overflow-auto rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-900">
+        {schedule.length > 0 && !exceedsRemaining && <ul aria-label={copy.schedule} className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-900">
           {schedule.map(row => <li key={row.date} className="flex justify-between gap-3">
             <span>{dateLabel(row.date, { day: 'numeric', month: 'long', year: 'numeric' })}</span>
             <strong>{money(row.amount)}</strong>

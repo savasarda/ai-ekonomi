@@ -3104,9 +3104,9 @@ function App() {
     return (
       <div
         className="fixed inset-0 bg-[#F2F4F8] dark:bg-slate-950 z-[100] flex flex-col animate-in slide-in-from-right duration-300"
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
+        onTouchStart={refundPurchase ? undefined : handleTouchStart}
+        onTouchMove={refundPurchase ? undefined : handleTouchMove}
+        onTouchEnd={refundPurchase ? undefined : handleTouchEnd}
       >
         <header className="px-6 md:px-8 pt-[calc(1rem+var(--safe-area-inset-top))] pb-4 flex items-center justify-between bg-[#F2F4F8] dark:bg-slate-950 border-b border-gray-100 dark:border-slate-800 backdrop-blur-md sticky top-0 z-20 transition-colors">
           <div className="flex items-center gap-4">
