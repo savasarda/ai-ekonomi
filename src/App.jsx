@@ -1,3 +1,4 @@
+import { getMonthlyBudget, getReportAccountId, isIncomeTransaction } from '../supabase/functions/_shared/monthlyBudget.js'
 import CashAdjustment from './components/CashAdjustment'
 import InstallmentRefundModal from './components/Modals/InstallmentRefundModal'
 import { installmentPurchaseKey, installmentSuffix, isInstallmentPurchase, isRefund } from './lib/installmentRefund'
@@ -97,7 +98,7 @@ function App() {
     id: 'cash:' + user.id, userId: user.id, name: 'Nakit'
   }))]
   const activeTransactions = (data.transactions || []).filter(t => t.status != 0).map(t =>
-    t.type === 'cash' ? { ...t, accountId: 'cash:' + t.id.split(':').slice(3).join(':') } : t
+    t.type === 'cash' ? { ...t, accountId: getReportAccountId(t) } : t
   )
 
   // Authority Logic
@@ -971,7 +972,6 @@ function App() {
     return null
   }
 
-  const isIncomeTransaction = (transaction) => transaction?.type === 'gelir'
   const isExpenseTransaction = (transaction) => !isIncomeTransaction(transaction)
   const getSignedTransactionAmount = (transaction) => isIncomeTransaction(transaction) ? transaction.amount : -transaction.amount
   const formatTransactionAmount = (transaction) => `${isIncomeTransaction(transaction) ? '+' : ''}${money(transaction.amount)}`
@@ -4027,14 +4027,14 @@ function App() {
             </div>
             <div className="space-y-3 mb-4">
               {orderedDashboardUsers.map((user, userIndex) => {
-                const userAccountIds = reportAccounts.filter(acc => acc.userId === user.id).map(acc => acc.id)
-                const userSpending = activeTransactions
-                  .filter(t => t.date.startsWith(currentMonth) && userAccountIds.includes(t.accountId))
-                  .filter(isExpenseTransaction)
-                  .reduce((acc, curr) => acc + curr.amount, 0)
-
                 const userLimit = userLimits[user.id] || 0
-                const remaining = userLimit - userSpending
+                const { spent: userSpending, remaining } = getMonthlyBudget({
+                  accounts: data.accounts || [],
+                  transactions: data.transactions || [],
+                  userId: user.id,
+                  month: currentMonth,
+                  limit: userLimit,
+                })
                 const percentage = userLimit > 0 ? Math.min(Math.max((userSpending / userLimit) * 100, 0), 100) : 0
                 const isLimitExceeded = userLimit > 0 && userSpending > userLimit
 

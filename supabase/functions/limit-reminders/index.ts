@@ -1,6 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 
+import { getMonthlyBudget } from '../_shared/monthlyBudget.js'
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -12,12 +14,14 @@ serve(async (req) => {
   }
 
   try {
-    // 1. Supabase Client oluştur (Service Role Key ile RLS atlamak için)
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     const supabase = createClient(supabaseUrl, supabaseKey)
 
-    const currentMonth = new Date().toISOString().slice(0, 7) // YYYY-MM
+    const { year, month } = Object.fromEntries(new Intl.DateTimeFormat('en', {
+      timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit',
+    }).formatToParts(new Date()).map(part => [part.type, part.value]))
+    const currentMonth = `${year}-${month}`
 
     // Bütün aileleri çek
     const { data: families, error: famErr } = await supabase.from('families').select('id, name')
@@ -36,38 +40,45 @@ serve(async (req) => {
       const { data: limits } = await supabase.from('user_limits').select('user_id, limit_amount').eq('family_id', familyId)
       if (!limits || limits.length === 0) continue
 
-      // Ailenin hesaplarını çek (hangi işlem kime ait bulmak için)
-      const { data: accounts } = await supabase.from('accounts').select('id, user_id').eq('family_id', familyId).neq('status', 0)
-      if (!accounts) continue
+      const { data: accounts, error: accountsError } = await supabase.from('accounts')
+        .select('id, user_id, status').eq('family_id', familyId)
+      if (accountsError) throw accountsError
 
-      // Ailenin bu ayki aktif işlemlerini çek
-      const { data: transactions } = await supabase
-        .from('transactions')
-        .select('account_id, amount')
-        .eq('family_id', familyId)
-        .eq('status', 1)
-        .like('date', `${currentMonth}%`)
+      const transactions = []
+      const pageSize = 500
+      let lastId: string | undefined
+      while (true) {
+        let query = supabase.from('transactions')
+          .select('id, account_id, amount, date, status, type')
+          .eq('family_id', familyId)
+          .like('date', `${currentMonth}%`)
+          .order('id').limit(pageSize)
+        if (lastId !== undefined) query = query.gt('id', lastId)
+        const { data: page, error } = await query
+        if (error) throw error
+        transactions.push(...page.map(row => ({ ...row, accountId: row.account_id })))
+        if (page.length < pageSize) break
+        lastId = page[page.length - 1].id
+      }
 
-      if (!transactions) continue
+      const budgetAccounts = accounts.map(row => ({ ...row, userId: row.user_id }))
 
       // Her kullanıcının limit hesaplamasını yap
       let summaryTextParts = []
 
       for (const user of users) {
-        const userLimit = limits.find(l => l.user_id === user.id)?.limit_amount || 0
+        const userLimit = limits.find((l: any) => l.user_id === user.id)?.limit_amount || 0
         if (userLimit <= 0) continue // Limiti olmayanları atla
 
-        // Kullanıcının hesaplarını bul
-        const userAccountIds = accounts.filter(a => a.user_id === user.id).map(a => a.id)
-        
-        // Kullanıcının bu ayki toplam harcamasını hesapla
-        const spent = transactions
-          .filter(t => userAccountIds.includes(t.account_id))
-          .reduce((sum, t) => sum + Number(t.amount), 0)
+        const { remaining } = getMonthlyBudget({
+          accounts: budgetAccounts,
+          transactions,
+          userId: user.id,
+          month: currentMonth,
+          limit: userLimit,
+        })
 
-        const remaining = userLimit - spent
-
-        // Formatla
+        // Formatla (Örn: 5.000 ₺)
         const formatter = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', maximumFractionDigits: 0 })
         summaryTextParts.push(`${user.name}: ${formatter.format(remaining)} kaldı`)
       }
@@ -75,7 +86,7 @@ serve(async (req) => {
       if (summaryTextParts.length === 0) continue
 
       const messageBody = summaryTextParts.join('\n')
-      const title = "Aylık Bütçe Durumu"
+      const title = "Aylık Limit Hatırlatması 📊"
 
       // Ailedeki token'ları bul
       const { data: profiles } = await supabase
@@ -86,7 +97,7 @@ serve(async (req) => {
 
       if (!profiles || profiles.length === 0) continue
 
-      const tokens = [...new Set(profiles.map(p => p.fcm_token))]
+      const tokens = [...new Set(profiles.map((p: any) => p.fcm_token))]
       
       // Bildirimleri gönder
       const serviceAccount = JSON.parse(Deno.env.get('FIREBASE_SERVICE_ACCOUNT') || '{}')
@@ -112,8 +123,6 @@ serve(async (req) => {
   }
 })
 
-// --- FIREBASE HELPER FUNCTIONS ---
-
 async function getGoogleAccessToken(serviceAccount: any) {
   const header = b64(JSON.stringify({ alg: "RS256", typ: "JWT" }))
   const iat = Math.floor(Date.now() / 1000)
@@ -125,47 +134,17 @@ async function getGoogleAccessToken(serviceAccount: any) {
     exp,
     iat
   }))
-
   const msg = `${header}.${claim}`
-  const signature = await crypto.subtle.importKey(
-    "pkcs8",
-    pemToBinary(serviceAccount.private_key),
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["sign"]
-  ).then(key => crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(msg)))
-
-  const jwt = `${msg}.${b64(new Uint8Array(signature))}`
-
-  const res = await fetch(serviceAccount.token_uri, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`
-  })
-  const data = await res.json()
-  return data.access_token
+  const signature = await crypto.subtle.importKey("pkcs8", pemToBinary(serviceAccount.private_key), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"])
+    .then(key => crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(msg)))
+  return await (await fetch(serviceAccount.token_uri, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${msg}.${b64(new Uint8Array(signature))}` })).json().then((d: any) => d.access_token)
 }
 
 async function sendFCMNotification(token: string, title: string, body: string, accessToken: string, projectId: string) {
-  const res = await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${accessToken}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      message: {
-        token,
-        notification: { title, body },
-        webpush: {
-            fcm_options: {
-                link: "https://ai-ekonomi.netlify.app"
-            }
-        }
-      }
-    })
-  })
-  return res.json()
+  return await (await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
+    method: 'POST', headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: { token, notification: { title, body }, webpush: { fcm_options: { link: "https://ai-ekonomi.netlify.app" } } } })
+  })).json()
 }
 
 function b64(str: any) {
@@ -174,7 +153,5 @@ function b64(str: any) {
 }
 
 function pemToBinary(pem: string) {
-  if (!pem) throw new Error("Firebase Private Key eksik!")
-  const base64 = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\n/g, "")
-  return Uint8Array.from(atob(base64), c => c.charCodeAt(0))
+  return Uint8Array.from(atob(pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\n/g, "")), c => c.charCodeAt(0))
 }
