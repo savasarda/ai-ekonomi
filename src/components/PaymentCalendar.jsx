@@ -1,34 +1,12 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Repeat, Wallet } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { paymentCalendarTranslations } from '../i18n'
+import { getPaymentLogo } from '../lib/paymentLogos'
 import './PaymentCalendar.css'
 
-const serviceMarks = [
-  [/netflix/i, 'N', 'bg-neutral-950 text-red-500', '/logos/netflix.ico'],
-  [/spotify/i, '≋', 'bg-green-500 text-black'],
-  [/figma/i, 'F', 'bg-neutral-950 text-orange-300'],
-  [/dropbox/i, '◆', 'bg-blue-600 text-white'],
-  [/notion/i, 'N', 'bg-white text-black ring-1 ring-inset ring-slate-300'],
-  [/google one/i, '1', 'bg-white text-blue-600 ring-1 ring-inset ring-slate-200'],
-  [/you\s?tube/i, '▶', 'bg-red-600 text-white'],
-  [/\bapple\b|icloud/i, '●', 'bg-slate-900 text-white'],
-  [/disney/i, 'D+', 'bg-blue-950 text-white'],
-  [/amazon|prime\s*video/i, 'a', 'bg-white text-slate-900', '/logos/amazon.ico'],
-  [/trendyol|\bty\s*plus\b/i, 't', 'bg-orange-600 text-white', '/logos/trendyol.ico'],
-  [/chat\s?gpt|open\s?ai/i, '✳', 'bg-teal-800 text-white']
-]
-
-const getServiceMark = payment => serviceMarks.find(([pattern]) => pattern.test(payment.description))
-
-function PaymentIcon({ payment, count = 1 }) {
-  const mark = getServiceMark(payment)
-  const Icon = payment.type === 'fixed' ? Wallet : Repeat
-  const size = count > 2 ? 'size-3 text-[8px]' : count > 1 ? 'size-4 text-[9px]' : 'size-6 text-sm'
-  return (
-    <span aria-hidden="true" className={`grid shrink-0 place-items-center overflow-hidden rounded-md font-black ${size} ${mark?.[2] || 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'}`}>
-      {mark?.[3] ? <img src={mark[3]} alt="" className="size-full object-contain" /> : mark ? mark[1] : <Icon size={count > 1 ? 9 : 14} />}
-    </span>
-  )
+function PaymentLogo({ src, count = 1 }) {
+  const size = count > 2 ? 'size-3' : count > 1 ? 'size-4' : 'size-6'
+  return src && <img src={src} alt="" className={`${size} shrink-0 rounded-sm object-contain`} />
 }
 
 export default function PaymentCalendar({ today, getMonthPayments, upcoming, plans, accounts, language, money, canManage, onBack, onAdd, onEdit, onDeactivate }) {
@@ -100,7 +78,7 @@ export default function PaymentCalendar({ today, getMonthPayments, upcoming, pla
   function paymentRow(payment, open) {
     return (
       <button key={payment.id} type="button" onClick={open} className="flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-2 text-start hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-indigo-950">
-        <PaymentIcon payment={payment} />
+        <PaymentLogo src={getPaymentLogo(payment.description)} />
         <span className="min-w-0 flex-1">
           <span className="block break-words text-sm font-bold">{payment.description}</span>
           <span className="block text-xs text-slate-500 dark:text-slate-400">{dateLabel(payment.date)}</span>
@@ -146,18 +124,19 @@ export default function PaymentCalendar({ today, getMonthPayments, upcoming, pla
                 }
                 const date = `${month}-${String(day).padStart(2, '0')}`
                 const due = byDay.get(date) || []
-                const icons = [...due.filter(getServiceMark), ...due.filter(payment => !getServiceMark(payment))].slice(0, 3)
+                const logos = [...new Set(due.map(payment => getPaymentLogo(payment.description)).filter(Boolean))]
+                const otherPayments = due.length - logos.length
                 return (
                   <button type="button" key={index} onClick={() => selectDay(date, due.length === 1 ? due[0].id : '')}
                     aria-label={`${dateLabel(date)}, ${due.length} ${copy.payment}`} aria-pressed={date === selectedDay} aria-current={date === today ? 'date' : undefined}
                     className={`relative grid min-h-11 min-w-0 place-items-center rounded-lg text-xs font-bold focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-indigo-500 ${date === selectedDay ? 'bg-indigo-100 dark:bg-indigo-900' : 'hover:bg-slate-100 dark:hover:bg-slate-800'} ${date === today ? 'text-indigo-700 dark:text-indigo-300' : ''}`}>
-                    {due.length ? <>
-                      <span className="flex max-w-full items-center justify-center">
-                        {icons.map(payment => <PaymentIcon key={payment.id} payment={payment} count={icons.length} />)}
+                    {logos.length ? <>
+                      <span className={`${logos.length > 2 ? 'grid grid-cols-3 justify-items-center' : 'flex justify-center'} py-2`}>
+                        {logos.map(src => <PaymentLogo key={src} src={src} count={logos.length} />)}
                       </span>
                       <span className="absolute bottom-0.5 right-0.5 rounded bg-white px-0.5 text-[9px] leading-3 dark:bg-slate-900">{day}</span>
-                      {due.length > icons.length && <span className="absolute left-0 top-0 rounded bg-indigo-600 px-0.5 text-[8px] leading-3 text-white">+{due.length - icons.length}</span>}
                     </> : day}
+                    {otherPayments > 0 && <span aria-hidden="true" className="absolute left-0 top-0 rounded bg-indigo-600 px-0.5 text-[8px] leading-3 text-white">{logos.length ? `+${otherPayments}` : otherPayments}</span>}
                   </button>
                 )
               })}
