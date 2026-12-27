@@ -10,7 +10,8 @@ const services = {
   'spotify.png': ['Spotify', 'SPOTIFY AB', 'SpotifyPremium'],
   'netflix.ico': ['Netflix', 'NETFLIX.COM'],
   'amazon.ico': ['Amazon Prime', 'Prime Video', 'AMAZONPRIME'],
-  'trendyol.ico': ['Trendyol Plus', 'TRENDYOLPLUS'],
+  'trendyol.png': ['Trendyol', 'Trendyol Plus', 'TRENDYOLPLUS', 'TRENDYOL.COM'],
+  'hepsiburada.ico': ['Hepsiburada', 'Hepsi Burada Premium', 'HEPSIBURADA.COM', 'HepsiburadaPremium'],
   'chatgpt.png': ['ChatGPT', 'Chat GPT Plus', 'CHATGPTBUSINESS'],
   'disney-plus.png': ['Disney+', 'Disney Plus Premium', 'DISNEYPLUS.COM', 'Disney +'],
   'apple-music.png': ['Apple Music', 'Apple-Music Family', 'APPLEMUSIC', 'APPLE*APPLE MUSIC'],
@@ -32,7 +33,7 @@ test('does not guess a logo for ambiguous, unrelated or missing names', () => {
   for (const name of [
     'APPLE.COM/BILL', 'Apple One', 'Apple TV+', 'Prime', 'Cloud Backup', 'OpenAI API',
     'Disney Store', 'Disneyland', 'Google Drive', 'Google OneDrive', 'Microsoft',
-    'Microsoft Copilot', 'M365 scooter', 'PlayStation Store', 'PSN', 'PS5',
+    'Microsoft Copilot', 'M365 scooter', 'PlayStation Store', 'PSN', 'PS5', 'Hepsipay', 'HepsiburadaX',
     'Spotifyx', 'MyNetflix', 'LinkedIncredible', 'Amazon Prime / Netflix',
     'Spotify ile YouTube', 'Apple Music ve iCloud+', '', null
   ]) assert.equal(getPaymentLogo(name), null, name)
