@@ -19,7 +19,7 @@ import SettingsModal from './components/Modals/SettingsModal'
 
 import { moneyTips } from './data/moneyTips'
 import { requestNotificationPermission } from './lib/firebase'
-import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, Settings, Eye, EyeOff, Home, History, Undo2, CalendarDays } from 'lucide-react'
+import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, ChevronRight, UserRound, Settings, Eye, EyeOff, Home, History, Undo2, CalendarDays } from 'lucide-react'
 
 import WelcomeScreen from './components/WelcomeScreen'
 import NeedsList from './components/NeedsList'
@@ -3354,14 +3354,16 @@ function App() {
 
   // Render Budget Detail View
   if (currentView === 'budgetDetail') {
+    const totalLimit = Object.values(userLimits).reduce((sum, limit) => sum + limit, 0);
+
     return (
       <div
-        className="fixed inset-0 bg-[#F2F4F8] dark:bg-slate-950 z-[100] flex flex-col animate-in slide-in-from-right duration-300"
+        className="fixed inset-0 bg-[#f0f2fb] dark:bg-slate-950 z-[100] flex flex-col animate-in slide-in-from-right duration-300"
         onTouchStart={refundPurchase ? undefined : handleTouchStart}
         onTouchMove={refundPurchase ? undefined : handleTouchMove}
         onTouchEnd={refundPurchase ? undefined : handleTouchEnd}
       >
-        <header className="px-6 md:px-8 pt-[calc(1rem+var(--safe-area-inset-top))] pb-4 flex items-center justify-between bg-[#F2F4F8] dark:bg-slate-950 border-b border-gray-100 dark:border-slate-800 backdrop-blur-md sticky top-0 z-20 transition-colors">
+        <header className="px-4 md:px-8 pt-[calc(1rem+var(--safe-area-inset-top))] pb-4 flex items-center justify-between bg-[#f0f2fb] dark:bg-slate-950 border-b border-gray-100 dark:border-slate-800 backdrop-blur-md sticky top-0 z-20 transition-colors">
           <div className="flex items-center gap-4">
             <button
               onClick={() => {
@@ -3373,10 +3375,10 @@ function App() {
               <ArrowLeft size={20} strokeWidth={2.5} />
             </button>
             <div>
-              <h3 className="text-xl font-black text-gray-800 dark:text-white tracking-tight">
+              <h3 className="text-2xl font-black text-slate-950 dark:text-white tracking-tight">
                 {selectedMonthDetail ? t.transactionDetails : t.periodSummary}
               </h3>
-              <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">
+              <p className="text-sm text-slate-600 dark:text-slate-400">
                 {selectedMonthDetail ? t.personExpenses : t.monthlyHistory}
               </p>
             </div>
@@ -3384,86 +3386,120 @@ function App() {
 
         </header>
 
-        <div ref={budgetDetailScrollRef} className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-4">
+        <div ref={budgetDetailScrollRef} className={`flex-1 overflow-y-auto custom-scrollbar ${selectedMonthDetail ? 'p-6 space-y-4' : 'px-3 pt-4 pb-[calc(1rem+var(--safe-area-inset-bottom))] sm:px-6'}`}>
           {!selectedMonthDetail ? (
-            // Month List View
-            <>
-              {monthlyBreakdown
+            <div className="mx-auto max-w-2xl space-y-3">
+              {[...monthlyBreakdown]
                 .sort((a, b) => b.date.localeCompare(a.date))
                 .map(item => {
-                  const dateObj = new Date(item.date + '-01');
-                  const monthName = dateLabel(dateObj, { month: 'long', year: 'numeric' });
-                  const totalLimit = Object.values(userLimits).reduce((a, b) => a + b, 0);
-                  const isOverLimit = item.total > totalLimit;
-                  const isFuture = item.date > currentMonth;
+                  const monthName = dateLabel(new Date(item.date + '-01'), { month: 'long', year: 'numeric' });
                   const isCurrent = item.date === currentMonth;
+                  const isFuture = item.date > currentMonth;
+                  const isOverLimit = item.total > totalLimit;
+                  const usedPercent = totalLimit > 0 ? Math.max(0, (item.total / totalLimit) * 100) : 0;
+                  const limitLabel = totalLimit > 0
+                    ? t.periodLimitUsed.replace('{percent}', new Intl.NumberFormat(language, {
+                      style: 'percent',
+                      maximumFractionDigits: 0,
+                    }).format(usedPercent / 100))
+                    : t.periodNoLimit;
 
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={item.date}
                       ref={isCurrent ? currentMonthRef : null}
                       onClick={() => setSelectedMonthDetail({ monthKey: item.date, selectedUserId: activeUsers[0]?.id })}
-                      className={`p-6 rounded-[32px] border relative overflow-hidden group transition-all duration-300 cursor-pointer ${isCurrent
-                        ? 'bg-indigo-600 text-white border-transparent shadow-2xl z-10'
-                        : 'bg-white dark:bg-slate-800 border-gray-100 dark:border-slate-700 shadow-[0_4px_20px_rgba(0,0,0,0.02)] hover:scale-[1.01]'
-                        }`}
+                      className={`block w-full rounded-2xl border text-left shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 ${
+                        isCurrent
+                          ? 'border-indigo-800 bg-gradient-to-br from-indigo-800 to-indigo-950 p-4 text-white sm:p-5'
+                          : 'border-indigo-100 bg-white p-3 text-slate-950 hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900 dark:text-white sm:p-4'
+                      }`}
                     >
-                      {isCurrent && (
-                        <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent pointer-events-none"></div>
-                      )}
-                      <div className={`absolute top-0 right-0 w-32 h-32 rounded-full -translate-y-1/2 translate-x-1/2 blur-2xl transition-colors ${isCurrent ? 'bg-white/10' : 'bg-indigo-50/50 dark:bg-indigo-900/20 group-hover:bg-indigo-100/50 dark:group-hover:bg-indigo-900/30'}`}></div>
-
-                      <div className="flex flex-col items-center gap-2 mb-4 relative z-10 text-center">
-                        <div className="flex flex-wrap shadow-sm justify-center items-center gap-2">
-                          <span className={`font-bold text-xl transition-colors ${isCurrent ? 'text-white' : 'text-gray-900 dark:text-white'}`}>{monthName}</span>
-                          {isCurrent && <span className="text-[10px] font-bold px-2 py-0.5 bg-white/20 text-white rounded-full backdrop-blur-md">{t.currentMonth}</span>}
-                          {isFuture && <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isCurrent ? 'bg-white/10 text-white' : 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400'}`}>{t.future}</span>}
-                        </div>
-                        <span className={`text-xl font-black tracking-tight ${isOverLimit ? 'text-red-400' : (isCurrent ? 'text-indigo-200' : 'text-indigo-600 dark:text-indigo-400')}`}>
-                          {money(item.total)}
+                      <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className={`font-extrabold capitalize ${isCurrent ? 'text-xl sm:text-2xl' : 'text-sm sm:text-base'}`}>
+                            {monthName}
+                          </span>
+                          {(isCurrent || isFuture) && (
+                            <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                              isCurrent ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200'
+                            }`}>
+                              {isCurrent ? t.currentMonth : t.future}
+                            </span>
+                          )}
                         </span>
-                      </div>
+                        {!isCurrent && (
+                          <span className="ml-auto flex items-center gap-1.5 font-extrabold tabular-nums sm:gap-2">
+                            <span className="whitespace-nowrap text-sm sm:text-base">{money(item.total)}</span>
+                            <ChevronRight size={17} aria-hidden="true" className="shrink-0 text-slate-500 dark:text-slate-400" />
+                          </span>
+                        )}
+                      </span>
 
-                      <div className={`h-2.5 rounded-full overflow-hidden mb-5 relative z-10 ${isCurrent ? 'bg-white/10' : 'bg-gray-100 dark:bg-slate-900'}`}>
-                        <div
-                          className={`h-full rounded-full transition-all duration-1000 ${isOverLimit ? 'bg-red-400' : (isCurrent ? 'bg-white' : 'bg-gradient-to-r from-indigo-400 to-purple-400')}`}
-                          style={{ width: `${totalLimit > 0 ? Math.max(0, Math.min((item.total / totalLimit) * 100, 100)) : 0}%` }}
-                        ></div>
-                      </div>
+                      {isCurrent && (
+                        <span className="mt-3 block">
+                          <span className="block text-sm text-indigo-100">{t.periodTotalSpending}</span>
+                          <span className="block break-words text-3xl font-black tracking-tight tabular-nums sm:text-4xl">
+                            {money(item.total)}
+                          </span>
+                        </span>
+                      )}
 
-                      <div className="flex flex-wrap gap-1.5 sm:gap-3 justify-center relative z-10">
-                        {activeUsers.map(u => {
-                          const userAccs = reportAccounts.filter(a => a.userId === u.id).map(a => a.id);
-                          const userMonthTotal = activeTransactions
-                            .filter(t => t.status === 1 && t.date.startsWith(item.date) && userAccs.includes(t.accountId))
-                            .filter(isExpenseTransaction)
-                            .reduce((acc, curr) => acc + curr.amount, 0);
+                      <span className={`mt-2.5 flex items-center gap-2 ${isCurrent ? 'mb-4 sm:gap-3' : ''}`}>
+                        <span className={`h-1.5 flex-1 overflow-hidden rounded-full ${isCurrent ? 'bg-white/25' : 'bg-indigo-100 dark:bg-slate-800'}`} aria-hidden="true">
+                          <span
+                            className={`block h-full rounded-full ${isOverLimit ? 'bg-rose-400' : isCurrent ? 'bg-white' : 'bg-indigo-600'}`}
+                            style={{ width: `${Math.min(usedPercent, 100)}%` }}
+                          />
+                        </span>
+                        <span className={isCurrent ? 'text-xs font-medium text-indigo-100' : 'sr-only'}>
+                          {limitLabel}
+                        </span>
+                      </span>
 
-                          if (userMonthTotal === 0) return null;
+                      {isCurrent && (
+                        <span className="grid grid-cols-2 gap-2">
+                          {activeUsers.map(user => {
+                            const accountIds = new Set(reportAccounts.filter(account => account.userId === user.id).map(account => account.id));
+                            const userMonthTotal = activeTransactions
+                              .filter(transaction => transaction.status === 1 && transaction.date.startsWith(item.date) && accountIds.has(transaction.accountId))
+                              .filter(isExpenseTransaction)
+                              .reduce((sum, transaction) => sum + transaction.amount, 0);
 
-                          return (
-                            <div key={u.id} className={`flex items-center gap-1 backdrop-blur-sm px-1.5 sm:px-3 py-1.5 rounded-xl border transition-colors ${isCurrent ? 'bg-white/10 border-white/10' : 'bg-gray-50/80 dark:bg-slate-900/80 border-gray-100 dark:border-slate-700'}`}>
-                              <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold text-white shadow-sm transition-transform hover:scale-110 ${u.id === 'u1' ? (isCurrent ? 'bg-white/20' : 'bg-indigo-500') : (isCurrent ? 'bg-white/20' : 'bg-pink-500')}`}>
-                                {u.symbol || u.name.charAt(0)}
-                              </div>
-                              <span className={`text-[10px] leading-4 tracking-tight whitespace-nowrap font-bold transition-colors ${isCurrent ? 'text-white' : 'text-gray-600 dark:text-gray-300'}`}>
-                                {money(userMonthTotal)}
+                            if (userMonthTotal === 0) return null;
+
+                            return (
+                              <span key={user.id} className="min-w-0 rounded-xl bg-white/15 px-2.5 py-2 sm:px-3">
+                                <span className="flex items-center gap-1.5 text-xs font-semibold text-indigo-100">
+                                  <UserRound size={14} aria-hidden="true" className="shrink-0" />
+                                  <span className="truncate">{user.name}</span>
+                                </span>
+                                <span className="mt-0.5 block break-words text-sm font-extrabold tabular-nums sm:text-base">
+                                  {money(userMonthTotal)}
+                                </span>
                               </span>
-                            </div>
-                          )
-                        })}
-                      </div>
+                            );
+                          })}
+                        </span>
+                      )}
 
                       {isOverLimit && (
-                        <div className="mt-3 flex items-center gap-2 text-red-500 bg-red-50/50 dark:bg-red-900/20 p-2 rounded-xl backdrop-blur-sm relative z-10">
-                          <span className="text-lg">⚠️</span>
-                          <span className="text-xs font-bold">{isFuture ? 'Limit aşımı öngörülüyor!' : 'Limit aşıldı!'}</span>
-                        </div>
+                        <span className={`mt-2 flex items-center gap-1.5 text-xs font-bold ${isCurrent ? 'text-rose-200' : 'text-rose-700 dark:text-rose-300'}`}>
+                          <AlertTriangle size={14} aria-hidden="true" />
+                          {isFuture ? t.periodProjectedOverLimit : t.periodOverLimit}
+                        </span>
                       )}
-                    </div>
-                  )
-                })
-              }
+
+                      {isCurrent && (
+                        <span className="mt-3 flex items-center justify-between gap-2 border-t border-white/25 pt-3 text-sm font-bold">
+                          {t.transactionDetails}
+                          <ChevronRight size={18} aria-hidden="true" className="shrink-0" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               {monthlyBreakdown.length === 0 && (
                 <div className="text-center py-20 text-gray-400">
                   <div className="text-6xl mb-4 opacity-50">📊</div>
@@ -3471,7 +3507,7 @@ function App() {
                   <p className="text-sm mt-1">İşlem ekledikçe dönem özetleri burada görünecek</p>
                 </div>
               )}
-            </>
+            </div>
           ) : (
             // Transaction Detail View
             <>
