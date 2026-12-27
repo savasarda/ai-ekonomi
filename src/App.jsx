@@ -1,6 +1,8 @@
 import { getMonthlyBudget, getReportAccountId, isIncomeTransaction } from '../supabase/functions/_shared/monthlyBudget.js'
 import CashAdjustment from './components/CashAdjustment'
 import InstallmentRefundModal from './components/Modals/InstallmentRefundModal'
+import InstallmentLadder from './components/InstallmentLadder'
+import { getInstallmentLadder } from './lib/installmentLadder'
 import { installmentPurchaseKey, installmentSuffix, isInstallmentPurchase, isRefund } from './lib/installmentRefund'
 import FinanceAssistant from './components/FinanceAssistant'
 import { useState, useEffect, useCallback, useRef } from 'react'
@@ -139,6 +141,7 @@ function App() {
 
   const [showFutureDebtsModal, setShowFutureDebtsModal] = useState(false)
   const [selectedMonthDetail, setSelectedMonthDetail] = useState(null) // { monthKey, selectedUserId }
+  const [expandedInstallmentId, setExpandedInstallmentId] = useState(null)
   const [showCardsModal, setShowCardsModal] = useState(false)
 
   // Card Management State
@@ -3555,12 +3558,22 @@ function App() {
                   return transactions.map(t => {
                     const account = reportAccounts.find(a => a.id === t.accountId);
                     const categoryMeta = getCategoryMeta(getStoredTransactionCategory(t), t.type);
+                    const installment = isInstallmentPurchase(t) && !getRecurringTransactionLabel(t.type)
+                    const expanded = installment && expandedInstallmentId === t.id
+                    const description = getDisplayDescription(t.description)
                     return (
                       <div key={t.id} className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-gray-100 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
                         <div className="flex justify-between items-start mb-2">
                           <div className="flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <p className="font-bold text-gray-800 dark:text-white text-sm">{getDisplayDescription(t.description)}</p>
+                              {installment ? (
+                                <button type="button" aria-expanded={expanded} aria-controls={`installment-ladder-${t.id}`}
+                                  onClick={() => setExpandedInstallmentId(expanded ? null : t.id)}
+                                  className="flex min-w-0 items-center gap-1.5 text-start text-sm font-bold text-indigo-700 dark:text-indigo-300">
+                                  <span className="break-words">{description}</span>
+                                  <ChevronDown size={16} aria-hidden="true" className={`shrink-0 transition-transform motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />
+                                </button>
+                              ) : <p className="font-bold text-gray-800 dark:text-white text-sm">{description}</p>}
                               {getRecurringTransactionLabel(t.type) && (
                                 <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 text-[9px] font-black uppercase tracking-wide border border-indigo-100 dark:border-indigo-800/50">{getRecurringTransactionLabel(t.type)}</span>
                               )}
@@ -3608,6 +3621,13 @@ function App() {
                             </button>
                           </div>}
                         </div>
+                        {expanded && (
+                          <div id={`installment-ladder-${t.id}`} aria-label={language === 'en' ? 'Installment timeline' : 'Taksit Merdiveni'}>
+                            <InstallmentLadder ladder={getInstallmentLadder(t, activeTransactions, getDisplayDescription)}
+                              currentMonth={formatDateKey(getIstanbulToday()).slice(0, 7)} selectedMonth={selectedMonthDetail.monthKey}
+                              dateLabel={dateLabel} money={money} language={language} />
+                          </div>
+                        )}
                       </div>
                     )
                   })
