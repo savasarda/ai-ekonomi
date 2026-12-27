@@ -100,8 +100,8 @@ const WelcomeScreen = ({
 
     if (showLanguagePrompt) {
         return (
-            <div className="h-screen fixed inset-0 bg-app-surface flex items-center justify-center p-6 font-sans relative overflow-hidden transition-colors duration-300">
-                <div className="absolute top-[-10%] right-[-10%] w-[500px] h-[500px] bg-app-highlight/70 rounded-full blur-[120px]"></div>
+            <div className="h-screen fixed inset-0 bg-[#F8FAFC] dark:bg-slate-950 flex items-center justify-center p-6 font-sans relative overflow-hidden transition-colors duration-300">
+                <div className="absolute top-[-10%] right-[-10%] w-[500px] h-[500px] bg-indigo-300/20 dark:bg-indigo-900/10 rounded-full blur-[120px]"></div>
                 <div className="absolute bottom-[-10%] left-[-10%] w-[500px] h-[500px] bg-amber-300/20 dark:bg-amber-900/10 rounded-full blur-[120px]"></div>
                 <div className="w-full max-w-sm relative z-10 bg-white dark:bg-slate-900 rounded-[32px] border border-white dark:border-slate-800 shadow-2xl shadow-slate-200/60 dark:shadow-none p-6">
                     <div className="w-14 h-14 rounded-2xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-5">
@@ -131,8 +131,8 @@ const WelcomeScreen = ({
     }
 
     return (
-        <div className="h-screen fixed inset-0 bg-app-surface flex items-center justify-center p-4 font-sans relative overflow-hidden transition-colors duration-300">
-            <div className="absolute top-[-10%] right-[-10%] w-[500px] h-[500px] bg-app-highlight/70 rounded-full blur-[120px] animate-pulse"></div>
+        <div className="h-screen fixed inset-0 bg-[#F8FAFC] dark:bg-slate-950 flex items-center justify-center p-4 font-sans relative overflow-hidden transition-colors duration-300">
+            <div className="absolute top-[-10%] right-[-10%] w-[500px] h-[500px] bg-indigo-300/20 dark:bg-indigo-900/10 rounded-full blur-[120px] animate-pulse"></div>
             <div className="absolute bottom-[-10%] left-[-10%] w-[500px] h-[500px] bg-amber-300/20 dark:bg-amber-900/10 rounded-full blur-[120px] animate-pulse delay-700"></div>
 
             <div className="w-full max-w-md md:max-w-[760px] relative z-10 flex flex-col h-full justify-center pt-8 pb-4 md:pt-16 md:pb-8 overflow-y-auto custom-scrollbar">
@@ -159,10 +159,7 @@ const WelcomeScreen = ({
                             ))}
                         </div>
                         <button
-                            type="button"
                             onClick={toggleTheme}
-                            aria-label={language === 'en' ? 'Dark mode' : 'Karanlık tema'}
-                            aria-pressed={darkMode}
                             className="w-14 h-14 md:w-16 md:h-16 shrink-0 bg-white dark:bg-slate-900 rounded-[20px] md:rounded-[24px] border border-white dark:border-slate-800 shadow-xl shadow-slate-200/50 dark:shadow-none flex items-center justify-center hover:scale-110 active:scale-95 transition-all"
                         >
                             {darkMode ? <Sun size={28} className="text-yellow-400 fill-current" /> : <Moon size={28} className="text-indigo-600 fill-current" />}

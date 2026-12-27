@@ -48,7 +48,7 @@ const BudgetDetailView = ({
 
     return (
         <div 
-            className="fixed inset-0 bg-app-canvas z-[100] flex flex-col animate-in slide-in-from-right duration-300"
+            className="fixed inset-0 bg-[#F2F4F8] dark:bg-slate-950 z-[100] flex flex-col animate-in slide-in-from-right duration-300"
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
@@ -154,7 +154,7 @@ const BudgetDetailView = ({
                     // Detail Person View
                     <div className="space-y-6">
                         {/* Filter Tabs */}
-                        <div className="flex gap-2 sticky top-0 bg-app-canvas z-10 pb-4 pt-1">
+                        <div className="flex gap-2 sticky top-0 bg-[#F2F4F8] dark:bg-slate-950 z-10 pb-4 pt-1">
                             {activeUsers.map(u => {
                                 const userAccs = activeAccounts.filter(a => a.userId === u.id).map(a => a.id);
                                 const userMonthTotal = activeTransactions

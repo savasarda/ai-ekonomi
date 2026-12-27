@@ -108,12 +108,12 @@ const EventsCalendar = ({ onBack, events, onAddEvent, onDeleteEvent, onUpdateEve
     };
 
     return (
-        <div className="min-h-screen bg-app-canvas transition-colors duration-300 flex items-center justify-center p-0 md:p-8 font-sans relative overflow-hidden">
+        <div className="min-h-screen bg-[#F2F4F8] dark:bg-slate-950 transition-colors duration-300 flex items-center justify-center p-0 md:p-8 font-sans relative overflow-hidden">
             {/* Background Blobs */}
             <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-purple-300/30 dark:bg-purple-900/20 rounded-full blur-[100px] animate-fade-in"></div>
             <div className="absolute bottom-[-10%] right-[-10%] w-[500px] h-[500px] bg-indigo-300/30 dark:bg-indigo-900/20 rounded-full blur-[100px] animate-fade-in delay-100"></div>
 
-            <div className="w-full max-w-[480px] md:max-w-[760px] bg-app-surface h-screen md:h-[92vh] md:max-h-[1000px] md:rounded-[40px] shadow-2xl overflow-hidden relative flex flex-col md:border-[8px] md:border-white dark:md:border-slate-800 ring-1 ring-black/5 z-10 transition-colors duration-300">
+            <div className="w-full max-w-[480px] md:max-w-[760px] bg-[#F8FAFC] dark:bg-slate-900 h-screen md:h-[92vh] md:max-h-[1000px] md:rounded-[40px] shadow-2xl overflow-hidden relative flex flex-col md:border-[8px] md:border-white dark:md:border-slate-800 ring-1 ring-black/5 z-10 transition-colors duration-300">
                 {/* Header */}
                 <div className="px-8 pt-[calc(2.5rem+var(--safe-area-inset-top))] pb-6 bg-white/40 dark:bg-slate-900/40 backdrop-blur-2xl z-20 sticky top-0 border-b border-gray-100/50 dark:border-white/5 transition-all">
                     <div className="flex items-center justify-between mb-8">

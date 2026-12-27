@@ -110,7 +110,7 @@ export default function PortfolioModal({
     return (
         <div className="absolute inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4">
             <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-sm transition-all" onClick={onClose}></div>
-            <div className="bg-app-surface w-full sm:max-w-[420px] h-[90vh] sm:h-[800px] rounded-t-[40px] sm:rounded-[40px] p-0 relative z-10 animate-slide-up sm:animate-scale-up flex flex-col shadow-[0_-10px_40px_rgba(0,0,0,0.1)] border-t border-white/50 dark:border-slate-900/50">
+            <div className="bg-[#F8FAFC] dark:bg-slate-950 w-full sm:max-w-[420px] h-[90vh] sm:h-[800px] rounded-t-[40px] sm:rounded-[40px] p-0 relative z-10 animate-slide-up sm:animate-scale-up flex flex-col shadow-[0_-10px_40px_rgba(0,0,0,0.1)] border-t border-white/50 dark:border-slate-900/50">
 
                 {/* HEADER */}
                 <div className="px-8 pt-8 pb-4 bg-white dark:bg-slate-950 sticky top-0 z-20 rounded-t-[40px]">

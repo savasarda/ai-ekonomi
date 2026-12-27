@@ -114,7 +114,7 @@ export default function SettingsModal({
     return (
         <div className="absolute inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4">
             <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-sm transition-all" onClick={onClose}></div>
-            <div className="bg-app-surface w-full sm:max-w-[400px] max-h-[92dvh] rounded-t-[40px] sm:rounded-[40px] p-6 sm:p-8 relative z-10 animate-slide-up sm:animate-scale-up flex flex-col shadow-2xl border-t border-white/50 dark:border-slate-800/50">
+            <div className="bg-[#F8FAFC] dark:bg-slate-900 w-full sm:max-w-[400px] max-h-[92dvh] rounded-t-[40px] sm:rounded-[40px] p-6 sm:p-8 relative z-10 animate-slide-up sm:animate-scale-up flex flex-col shadow-2xl border-t border-white/50 dark:border-slate-800/50">
                 
                 <div className="flex justify-between items-center mb-6 sm:mb-8 shrink-0">
                     <div className="flex items-center gap-3">
@@ -351,7 +351,7 @@ export default function SettingsModal({
             {showTrustCenter && (
                 <div className="absolute inset-0 z-[80] flex items-end sm:items-center justify-center sm:p-4">
                     <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm" onClick={() => setShowTrustCenter(false)}></div>
-                    <div className="bg-app-surface w-full sm:max-w-[420px] max-h-[92dvh] rounded-t-[40px] sm:rounded-[40px] p-6 relative z-10 animate-slide-up sm:animate-scale-up shadow-2xl border border-white/50 dark:border-slate-800/50 overflow-y-auto custom-scrollbar">
+                    <div className="bg-[#F8FAFC] dark:bg-slate-900 w-full sm:max-w-[420px] max-h-[92dvh] rounded-t-[40px] sm:rounded-[40px] p-6 relative z-10 animate-slide-up sm:animate-scale-up shadow-2xl border border-white/50 dark:border-slate-800/50 overflow-y-auto custom-scrollbar">
                         <div className="flex items-center justify-between mb-6">
                             <div className="flex items-center gap-3">
                                 <div className="w-12 h-12 bg-emerald-50 dark:bg-emerald-900/30 rounded-2xl flex items-center justify-center text-emerald-600 dark:text-emerald-400">

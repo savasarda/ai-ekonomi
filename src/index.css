@@ -1,47 +1,7 @@
 @import "tailwindcss";
 @config "../tailwind.config.js";
 
-@theme {
-  --color-slate-50: #f7fbf7;
-  --color-slate-100: #edf3ee;
-  --color-slate-200: #dfe9e2;
-  --color-slate-700: #3f506b;
-  --color-slate-800: #202f4c;
-  --color-slate-900: #10192b;
-  --color-slate-950: #0b1324;
-  --color-indigo-50: #f1f8f2;
-  --color-indigo-100: #e1f0e4;
-  --color-indigo-200: #c5e3d2;
-  --color-indigo-300: #a6ead8;
-  --color-indigo-400: #8ce5ca;
-  --color-indigo-500: #38735a;
-  --color-indigo-600: #306b50;
-  --color-indigo-700: #28583f;
-  --color-indigo-800: #244833;
-  --color-indigo-900: #21344d;
-  --color-indigo-950: #15243a;
-}
-
-@theme inline {
-  --color-app-canvas: var(--app-canvas);
-  --color-app-surface: var(--app-surface);
-  --color-app-highlight: var(--app-highlight);
-  --color-app-ink: var(--app-ink);
-  --color-app-line: var(--app-line);
-  --color-app-income: var(--app-income);
-  --color-app-expense: var(--app-expense);
-}
-
 :root {
-  color-scheme: light;
-  --app-canvas: #e9ede7;
-  --app-surface: #f7fbf7;
-  --app-highlight: #d6ebdb;
-  --app-ink: #172d23;
-  --app-line: #a9c5b2;
-  --app-income: #306b50;
-  --app-expense: #87482e;
-
   font-family: 'Outfit', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -61,22 +21,15 @@ body {
   margin: 0;
   min-height: 100vh;
   min-height: -webkit-fill-available;
-  background-color: var(--app-canvas);
+  background-color: #F2F4F8;
   overscroll-behavior-y: none;
   transition: background-color 0.3s ease;
   overflow-x: hidden;
   width: 100%;
 }
 
-.dark {
-  color-scheme: dark;
-  --app-canvas: #0b1324;
-  --app-surface: #10192b;
-  --app-highlight: #202f4c;
-  --app-ink: #f3f5ff;
-  --app-line: #3f506b;
-  --app-income: #8ce5ca;
-  --app-expense: #ffb28f;
+.dark body {
+  background-color: #020617;
 }
 
 /* Custom Scrollbar for sleek look */
