@@ -17,11 +17,13 @@ import SettingsModal from './components/Modals/SettingsModal'
 
 import { moneyTips } from './data/moneyTips'
 import { requestNotificationPermission } from './lib/firebase'
-import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, Settings, Eye, EyeOff, Home, Repeat, History, Undo2 } from 'lucide-react'
+import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, Settings, Eye, EyeOff, Home, Repeat, History, Undo2, CalendarDays } from 'lucide-react'
 
 import WelcomeScreen from './components/WelcomeScreen'
 import NeedsList from './components/NeedsList'
 import EventsCalendar from './components/EventsCalendar'
+import PaymentCalendar from './components/PaymentCalendar'
+import { buildCalendarPayments } from './lib/paymentCalendar'
 import PortfolioView from './components/PortfolioView'
 
 // Auth Imports
@@ -29,7 +31,7 @@ import { useAuth } from './contexts/AuthContext'
 import LoginScreen from './components/Auth/LoginScreen'
 import FamilySetup from './components/Auth/FamilySetup'
 import FamilyModal from './components/Modals/FamilyModal'
-import { detectInitialLanguage, formatDate, formatMoney, getCurrencySymbol, normalizeCurrency, normalizeLanguage, translations } from './i18n'
+import { detectInitialLanguage, formatDate, formatMoney, getCurrencySymbol, normalizeCurrency, normalizeLanguage, paymentCalendarTranslations, translations } from './i18n'
 
 const appCopy = translations.app
 const appVersion = packageJson.version
@@ -125,6 +127,8 @@ function App() {
   const [refundPurchase, setRefundPurchase] = useState(null)
   const [showLimitModal, setShowLimitModal] = useState(false)
   const [showSubscriptionModal, setShowSubscriptionModal] = useState(false)
+  const [savingCalendarPayment, setSavingCalendarPayment] = useState(false)
+  const calendarPaymentSave = useRef(false)
   const [editingSubscription, setEditingSubscription] = useState(null)
 
   const [userLimits, setUserLimits] = useState({})
@@ -235,7 +239,7 @@ function App() {
   const [passwordInput, setPasswordInput] = useState('')
 
   // Menu Reordering State
-  const defaultMenuOrder = ['future', 'cashflow', 'subscriptions', 'limit', 'extract', 'settings']
+  const defaultMenuOrder = ['future', 'cashflow', 'subscriptions', 'paymentCalendar', 'limit', 'extract', 'settings']
   const [menuOrder, setMenuOrder] = useState(() => {
     const saved = localStorage.getItem('menuOrder')
     if (saved) {
@@ -243,6 +247,7 @@ function App() {
       let finalOrder = parsed.filter(item => !['feedback', 'portfolio', 'cards', 'users', 'reset', 'family'].includes(item))
       if (!finalOrder.includes('cashflow')) finalOrder.splice(Math.min(1, finalOrder.length), 0, 'cashflow')
       if (!finalOrder.includes('subscriptions')) finalOrder.splice(1, 0, 'subscriptions')
+      if (!finalOrder.includes('paymentCalendar')) finalOrder.splice(finalOrder.indexOf('subscriptions') + 1, 0, 'paymentCalendar')
       if (!finalOrder.includes('settings')) finalOrder.push('settings')
       return finalOrder
     }
@@ -1021,14 +1026,15 @@ function App() {
     return { ok: true }
   }
 
-  const deleteRecurringPaymentFromSupabase = async (paymentId) => {
+  const deleteRecurringPaymentFromSupabase = async (paymentId, requireConfirmation = false) => {
     if (!isSupabaseConfigured || !profile?.family_id) return false
 
-    const { error } = await supabase
+    const update = supabase
       .from('recurring_payments')
       .update({ status: 0 })
       .eq('id', paymentId)
       .eq('family_id', profile.family_id)
+    const { error } = await (requireConfirmation ? update.select('id').single() : update)
 
     if (error) {
       console.error('Error deleting recurring payment:', error)
@@ -1059,12 +1065,13 @@ function App() {
   }, [activeUsers, subscriptionUser])
 
   useEffect(() => {
+    if (currentView === 'paymentCalendar' && editingSubscription) return
     const userAccounts = activeAccounts.filter(a => a.userId === subscriptionUser)
     const selectableAccounts = userAccounts.length > 0 ? userAccounts : activeAccounts
     if ((!subscriptionAccount || !selectableAccounts.some(a => a.id === subscriptionAccount)) && selectableAccounts.length > 0) {
       setSubscriptionAccount(selectableAccounts[0].id)
     }
-  }, [activeAccounts, subscriptionAccount, subscriptionUser])
+  }, [activeAccounts, subscriptionAccount, subscriptionUser, currentView, editingSubscription])
 
   useEffect(() => {
     if (!incomeUser && activeUsers.length > 0) {
@@ -1108,7 +1115,7 @@ function App() {
 
         const marker = `[tekrar:${subscription.id}:${currentMonth}]`
         const id = `sub-${subscription.id}-${currentMonth}`
-        return !data.transactions.some(t => t.id === id || (t.status !== 0 && t.description.includes(marker)))
+        return !data.transactions.some(t => t.id === id || t.description?.includes(marker))
       })
       .map(subscription => {
         const dueDay = String(Math.min(Math.max(Number(subscription.dueDay) || 15, 1), 28)).padStart(2, '0')
@@ -1365,7 +1372,8 @@ function App() {
             type: item.paymentType || 'subscription',
             category: inferTransactionCategory(item.name, item.paymentType || 'subscription'),
             accountId: item.accountId,
-            source: 'recurring'
+            source: 'recurring',
+            planId: String(item.id)
           })
         })
 
@@ -1520,6 +1528,7 @@ function App() {
   }
 
   const closeSubscriptionModal = () => {
+    if (currentView === 'paymentCalendar' && calendarPaymentSave.current) return
     setShowSubscriptionModal(false)
     resetSubscriptionForm()
   }
@@ -1571,7 +1580,9 @@ function App() {
       createdAt: editingSubscription?.createdAt || editingSubscription?.created_at || new Date().toISOString(),
       name: subscriptionName.trim(),
       amount: amountVal,
-      userId: subscriptionUser,
+      userId: currentView === 'paymentCalendar'
+        ? activeAccounts.find(account => account.id === subscriptionAccount)?.userId
+        : subscriptionUser,
       accountId: subscriptionAccount,
       paymentType: subscriptionPaymentType,
       totalInstallments: subscriptionPaymentType === 'debt' ? totalInstallments : null,
@@ -1582,6 +1593,10 @@ function App() {
 
     const savedToSupabase = await saveRecurringPaymentToSupabase(payment)
     if (!savedToSupabase.ok) {
+      if (currentView === 'paymentCalendar') {
+        alert(paymentCalendarCopy.saveError)
+        return
+      }
       if (isLocalRuntime || profile?.family_id === '11111111-1111-1111-1111-111111111111') {
         setSubscriptions(prev => [...prev.filter(item => item.id !== payment.id), payment])
         setSubscriptionName('')
@@ -1608,6 +1623,10 @@ function App() {
     setSubscriptionPaidInstallments('')
     setSubscriptionDueDay('15')
     setEditingSubscription(null)
+    if (currentView === 'paymentCalendar') {
+      setShowSubscriptionModal(false)
+      return
+    }
     setSuccessMessage(isEditingSubscription ? 'Kart ve ödeme bilgileri güncellendi.' : 'Tekrarlayan ödeme kaydedildi. Günü gelince harcamalara otomatik eklenecek.')
     setShowSuccessModal(true)
   }
@@ -1714,6 +1733,14 @@ function App() {
   }
 
   const deleteTransactions = async (transactionIds) => {
+    if (currentView === 'paymentCalendar' && transactionIds.some(id => {
+      const transaction = activeTransactions.find(item => item.id === id)
+      const account = [...data.accounts, ...reportAccounts].find(item => item.id === transaction?.accountId)
+      return !account || !isAuthorized(account.userId)
+    })) {
+      alert(paymentCalendarCopy.accountPermission)
+      return
+    }
     const results = await Promise.all(transactionIds.map(softDeleteTransactionFromSupabase))
     const failedDelete = results.find(result => !result.ok)
     if (failedDelete) {
@@ -1904,7 +1931,8 @@ function App() {
       return
     }
 
-    if (!newAccount) {
+    if (!newAccount || (currentView === 'paymentCalendar' &&
+      !activeAccounts.some(account => account.id === newAccount && isAuthorized(account.userId)))) {
       alert("Lütfen bir hesap/kart seçiniz.")
       return
     }
@@ -2637,6 +2665,220 @@ function App() {
     users={activeUsers.filter(u => isAuthorized(u.id))} categoryOf={getStoredTransactionCategory}
     categories={expenseCategories} clean={getDisplayDescription} refresh={fetchInitialData}
     local={isLocalRuntime || !session?.access_token} />
+
+  const paymentCalendarCopy = paymentCalendarTranslations[language === 'en' ? 'en' : 'tr']
+
+  const submitCalendarPayment = async (event) => {
+    event.preventDefault()
+    if (calendarPaymentSave.current) return
+    const account = activeAccounts.find(item => item.id === subscriptionAccount)
+    if (!account || !isAuthorized(account.userId)) {
+      alert(paymentCalendarCopy.accountPermission)
+      return
+    }
+    calendarPaymentSave.current = true
+    setSavingCalendarPayment(true)
+    try {
+      await handleAddSubscription(event)
+    } catch {
+      alert(paymentCalendarCopy.saveError)
+    } finally {
+      calendarPaymentSave.current = false
+      setSavingCalendarPayment(false)
+    }
+  }
+
+  const renderSubscriptionModal = (calendar = false) => (
+        <div className={`${calendar ? 'fixed' : 'absolute'} inset-0 z-[70] flex items-end sm:items-center justify-center pointer-events-none`}>
+          <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-md pointer-events-auto transition-opacity" onClick={closeSubscriptionModal}></div>
+          <div role={calendar ? 'dialog' : undefined} aria-modal={calendar || undefined}
+            aria-labelledby={calendar ? 'payment-plan-dialog-title' : undefined}
+            onKeyDown={calendar ? event => { if (event.key === 'Escape') closeSubscriptionModal() } : undefined}
+            className={`bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl w-full sm:w-[420px] max-h-[90vh] rounded-t-[40px] sm:rounded-[40px] ${calendar ? 'p-4 overscroll-contain' : 'p-6'} sm:p-8 relative z-10 animate-slide-up shadow-2xl flex flex-col pointer-events-auto border border-white/50 dark:border-slate-800/50 transition-colors`}>
+            <div className="w-16 h-1.5 bg-gray-300/50 rounded-full mx-auto mb-8 sm:hidden"></div>
+            <div className="flex justify-between items-center mb-6">
+              <div>
+                <h3 id={calendar ? 'payment-plan-dialog-title' : undefined} className="text-2xl font-black text-gray-800 dark:text-white tracking-tight transition-colors">{calendar ? (editingSubscription ? paymentCalendarCopy.editPlan : t.addPayment) : (editingSubscription ? 'Ödemeyi Düzenle' : t.recurringPayments)}</h3>
+                <p className="text-sm text-gray-500 font-medium">{language === 'en' ? 'Automatically write subscriptions, loans, and fixed expenses' : 'Abonelik, kredi ve sabit giderleri otomatik yaz'}</p>
+              </div>
+              <button onClick={closeSubscriptionModal} autoFocus={calendar} aria-label={paymentCalendarCopy.close} className="w-10 h-10 shrink-0 rounded-full bg-gray-50 dark:bg-slate-800 flex items-center justify-center text-gray-400 font-bold text-xl hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors">x</button>
+            </div>
+
+            <div className="overflow-y-auto custom-scrollbar pr-1 overscroll-contain">
+              <form onSubmit={calendar ? submitCalendarPayment : handleAddSubscription} className="space-y-4 mb-6">
+                <div className={`bg-gray-100/50 dark:bg-slate-800 p-1.5 rounded-2xl grid ${calendar ? 'grid-cols-3' : 'grid-cols-2'} gap-1 border border-gray-100 dark:border-slate-700 transition-colors`}>
+                  {Object.entries(calendar ? { ...recurringPaymentTypes, fixed: { shortLabel: paymentCalendarCopy.fixed } } : recurringPaymentTypes).map(([key, item]) => (
+                    <button key={key} type="button" onClick={() => setSubscriptionPaymentType(key)} className={`py-3 px-2 rounded-xl text-[11px] font-bold transition-all duration-300 ${subscriptionPaymentType === key ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm scale-[1.02]' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}>
+                      {item.shortLabel}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="col-span-2">
+                    <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.paymentName}</label>
+                    <input type="text" className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all" placeholder={subscriptionPaymentType === 'debt' ? (language === 'en' ? 'Mortgage, car loan...' : 'Ev kredisi, araç kredisi...') : (language === 'en' ? 'Netflix, rent, dues...' : 'Netflix, kira, aidat...')} value={subscriptionName} onChange={e => setSubscriptionName(e.target.value)} />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.monthlyAmount}</label>
+                    <input type="number" inputMode="decimal" step="0.01" className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all" placeholder="0" value={subscriptionAmount} onChange={e => setSubscriptionAmount(e.target.value)} />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.paymentDay}</label>
+                    <input type="number" min="1" max="28" inputMode="numeric" className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all" placeholder="15" value={subscriptionDueDay} onChange={e => setSubscriptionDueDay(e.target.value)} />
+                  </div>
+                  {subscriptionPaymentType === 'debt' && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.totalInstallments}</label>
+                        <input type="number" min="1" inputMode="numeric" className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all" placeholder="120" value={subscriptionTotalInstallments} onChange={e => setSubscriptionTotalInstallments(e.target.value)} />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.paid}</label>
+                        <input type="number" min="0" inputMode="numeric" className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all" placeholder="0" value={subscriptionPaidInstallments} onChange={e => setSubscriptionPaidInstallments(e.target.value)} />
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="bg-gray-100/50 dark:bg-slate-800 p-1.5 rounded-2xl flex flex-wrap gap-1 border border-gray-100 dark:border-slate-700 transition-colors">
+                  {authorizedUsers.map(u => (
+                    <button key={u.id} type="button" onClick={() => handleSubscriptionUserChange(u.id)} className={`flex-1 py-3 rounded-xl text-sm font-bold transition-all duration-300 ${subscriptionUser === u.id ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm scale-[1.02]' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}>{u.name}</button>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.account}</label>
+                  <select className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 appearance-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all cursor-pointer" value={subscriptionAccount} onChange={e => setSubscriptionAccount(e.target.value)}>
+                    {activeAccounts.length === 0 && <option value="">{t.selectCardFirst}</option>}
+                    {calendar && subscriptionAccount && !activeAccounts.some(account => account.id === subscriptionAccount) && (
+                      <option value={subscriptionAccount} disabled>{paymentCalendarCopy.activeAccount}</option>
+                    )}
+                    {(activeAccounts.filter(a => a.userId === subscriptionUser).length > 0 ? activeAccounts.filter(a => a.userId === subscriptionUser) : activeAccounts).filter(account => !calendar || isAuthorized(account.userId)).map(acc => (
+                      <option key={acc.id} value={acc.id}>{acc.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <button type="submit" disabled={calendar && savingCalendarPayment} className="w-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 py-4 rounded-2xl font-bold shadow-xl shadow-gray-200 dark:shadow-slate-800 active:scale-[0.98] transition-all hover:bg-black dark:hover:bg-gray-200 flex items-center justify-center gap-2 disabled:opacity-50">
+                  {editingSubscription ? <Edit2 size={18} /> : <Plus size={18} />}
+                  <span>{editingSubscription ? (calendar ? paymentCalendarCopy.save : 'Değişikliği Kaydet') : t.addPayment}</span>
+                </button>
+              </form>
+
+              {!calendar && <div className="space-y-3">
+                {subscriptions.filter(item => item.status !== 0).map(item => {
+                  const account = activeAccounts.find(acc => acc.id === item.accountId)
+                  const paymentType = getRecurringPaymentType(item)
+                  const installmentInfo = getRecurringInstallmentInfo(item)
+                  return (
+                    <div key={item.id} className="bg-gray-50 dark:bg-slate-800 rounded-2xl p-4 border border-gray-100 dark:border-slate-700 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-black text-gray-800 dark:text-white truncate">{item.name}</p>
+                        <p className="text-[11px] font-bold text-gray-400">{paymentType.label} - {account?.name || t.noAccount} - {t.everyMonth} {item.dueDay || 15}</p>
+                        {installmentInfo && (
+                          <p className="text-[11px] font-bold text-gray-500 dark:text-gray-300 mt-1">
+                            {installmentInfo.nextInstallment}/{installmentInfo.total} taksit - Kalan {installmentInfo.remainingAfterThisMonth} - {money(installmentInfo.remainingDebt, { maximumFractionDigits: 0 })}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-sm font-black text-indigo-600 dark:text-indigo-400">{money(item.amount)}</span>
+                        <button type="button" onClick={() => handleEditSubscription(item)} className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-300 flex items-center justify-center hover:bg-indigo-100 dark:hover:bg-indigo-900/30 transition-colors" title="Kartı veya ödeme bilgilerini düzenle">
+                          <Edit2 size={16} />
+                        </button>
+                        <button type="button" onClick={() => handleDeleteSubscription(item.id)} className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-500 flex items-center justify-center hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors">
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+                {subscriptions.filter(item => item.status !== 0).length === 0 && null}
+              </div>}
+            </div>
+          </div>
+        </div>
+  )
+
+  const isPaymentCalendar = currentView === 'paymentCalendar'
+  const renderPaymentCalendar = () => {
+    const today = getIstanbulToday()
+    const todayKey = formatDateKey(today)
+    const transactions = [
+      ...activeTransactions,
+      ...(data.transactions || []).filter(item => item.status === 0 || item.status === '0')
+    ]
+    const mergePayments = (projections) => buildCalendarPayments(transactions, projections, getDisplayDescription)
+    const calendarAccounts = [...data.accounts, ...reportAccounts.filter(account => account.id.startsWith('cash:'))]
+    const canRemoveExpense = (payment) => {
+      const account = calendarAccounts.find(item => item.id === payment.accountId)
+      return Boolean(account && isAuthorized(account.userId))
+    }
+    const getMonthPayments = (month) => {
+      const first = parseDateKey(`${month}-01`)
+      const last = new Date(first.getFullYear(), first.getMonth() + 1, 0)
+      const projections = month < todayKey.slice(0, 7) ? [] : getRecurringOccurrencesForRange(first, last)
+      return mergePayments(projections).filter(payment => payment.date.slice(0, 7) === month)
+    }
+    const upcoming = mergePayments(getRecurringOccurrencesForRange(today, addDays(today, 30)))
+      .filter(payment => !payment.recorded)
+    const canManage = (plan) => {
+      const owner = data.accounts.find(account => account.id === plan.accountId)?.userId || plan.userId
+      return isAuthorized(owner) && (!plan.userId || isAuthorized(plan.userId))
+    }
+
+    return (
+      <>
+        <div inert={showSubscriptionModal || showAddModal || showDeleteConfirmModal || Boolean(installmentDeleteChoice) || showSuccessModal}>
+          <PaymentCalendar
+            today={todayKey}
+            getMonthPayments={getMonthPayments}
+            upcoming={upcoming}
+            plans={subscriptions}
+            accounts={calendarAccounts}
+            language={language}
+            money={money}
+            canManage={canManage}
+            canRemoveExpense={canRemoveExpense}
+            onRemoveExpense={(id) => handleDeleteTransaction(id)}
+            onAddExpense={(dateKey) => {
+              const owner = authorizedUsers.find(user => activeAccounts.some(account => account.userId === user.id))
+              if (owner) handleUserChange(owner.id)
+              else setNewAccount('')
+              setEditingTransaction(null)
+              setAmount('')
+              setDescription('')
+              setDate(dateKey)
+              setTransactionCategory('other')
+              setCategoryTouched(false)
+              setIsInstallment(false)
+              setInstallmentCount(3)
+              setInstallmentAmountMode('total')
+              setTransactionStep(1)
+              setShowAddModal(true)
+            }}
+            onBack={() => setCurrentView('economy')}
+            onAdd={(day) => {
+              resetSubscriptionForm()
+              if (authorizedUsers.length) handleSubscriptionUserChange(authorizedUsers[0].id)
+              if (day) setSubscriptionDueDay(String(day))
+              setShowSubscriptionModal(true)
+            }}
+            onEdit={(plan) => {
+              const account = data.accounts.find(item => item.id === plan.accountId)
+              handleEditSubscription({ ...plan, userId: plan.userId || account?.userId })
+              setShowSubscriptionModal(true)
+            }}
+            onDeactivate={async (id) => {
+              if (!(await deleteRecurringPaymentFromSupabase(id, true))) return false
+              setSubscriptions(previous => previous.map(item => item.id === id ? { ...item, status: 0 } : item))
+              return true
+            }}
+          />
+        </div>
+      </>
+    )
+  }
 
   // Render Welcome Screen
   if (currentView === 'welcome') {
@@ -3755,9 +3997,9 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F2F4F8] dark:bg-slate-950 transition-colors duration-300 flex items-center justify-center p-0 sm:p-8 font-sans relative overflow-hidden">
-
-
+    <div className={isPaymentCalendar ? 'relative' : 'min-h-screen bg-[#F2F4F8] dark:bg-slate-950 transition-colors duration-300 flex items-center justify-center p-0 sm:p-8 font-sans relative overflow-hidden'}>
+      {isPaymentCalendar ? renderPaymentCalendar() : (
+        <>
       {/* Background Blobs - Wrapped in a constrained container to prevent horizontal scroll */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
         <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-purple-300/30 dark:bg-purple-900/20 rounded-full blur-[100px] animate-fade-in"></div>
@@ -3929,6 +4171,7 @@ function App() {
                         case 'future': setSelectedMonthDetail(null); setCurrentView('budgetDetail'); break;
                         case 'cashflow': setCurrentView('cashflow'); break;
                         case 'subscriptions': setShowSubscriptionModal(true); break;
+                        case 'paymentCalendar': setCurrentView('paymentCalendar'); break;
                         case 'cards': setShowCardsModal(true); break;
                         case 'reset': handleResetAllData(); break;
                         case 'extract': setExtractFilterUser(null); setExtractMonth(currentMonth); setShowExtractModal(true); break;
@@ -3945,6 +4188,7 @@ function App() {
                     case 'future': label = t.periods; IconComponent = Calendar; break;
                     case 'cashflow': label = t.cashFlow; IconComponent = BarChart3; break;
                     case 'subscriptions': label = t.recurringPayments; IconComponent = Repeat; break;
+                    case 'paymentCalendar': label = paymentCalendarCopy.title; IconComponent = CalendarDays; break;
                     case 'cards': label = language === 'en' ? 'Cards' : 'Kartlar'; IconComponent = CreditCard; break;
                     case 'feedback': label = 'İstekler'; IconComponent = MessageSquare; break;
                     case 'reset': label = 'Sıfırla'; IconComponent = Trash2; colorClass = 'bg-red-50 dark:bg-red-900/20 text-red-500/80 dark:text-red-400'; borderColorClass = 'border-red-100 dark:border-red-900/30'; break;
@@ -4184,117 +4428,14 @@ function App() {
       </div>
 
 
-      {/* Legacy Modals Removed */}
-
-      {showSubscriptionModal && (
-        <div className="absolute inset-0 z-[70] flex items-end sm:items-center justify-center pointer-events-none">
-          <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-md pointer-events-auto transition-opacity" onClick={closeSubscriptionModal}></div>
-          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl w-full sm:w-[420px] max-h-[90vh] rounded-t-[40px] sm:rounded-[40px] p-6 sm:p-8 relative z-10 animate-slide-up shadow-2xl flex flex-col pointer-events-auto border border-white/50 dark:border-slate-800/50 transition-colors">
-            <div className="w-16 h-1.5 bg-gray-300/50 rounded-full mx-auto mb-8 sm:hidden"></div>
-            <div className="flex justify-between items-center mb-6">
-              <div>
-                <h3 className="text-2xl font-black text-gray-800 dark:text-white tracking-tight transition-colors">{editingSubscription ? 'Ödemeyi Düzenle' : t.recurringPayments}</h3>
-                <p className="text-sm text-gray-500 font-medium">{language === 'en' ? 'Automatically write subscriptions, loans, and fixed expenses' : 'Abonelik, kredi ve sabit giderleri otomatik yaz'}</p>
-              </div>
-              <button onClick={closeSubscriptionModal} className="w-10 h-10 rounded-full bg-gray-50 dark:bg-slate-800 flex items-center justify-center text-gray-400 font-bold text-xl hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors">x</button>
-            </div>
-
-            <div className="overflow-y-auto custom-scrollbar pr-1">
-              <form onSubmit={handleAddSubscription} className="space-y-4 mb-6">
-                <div className="bg-gray-100/50 dark:bg-slate-800 p-1.5 rounded-2xl grid grid-cols-2 gap-1 border border-gray-100 dark:border-slate-700 transition-colors">
-                  {Object.entries(recurringPaymentTypes).map(([key, item]) => (
-                    <button key={key} type="button" onClick={() => setSubscriptionPaymentType(key)} className={`py-3 px-2 rounded-xl text-[11px] font-bold transition-all duration-300 ${subscriptionPaymentType === key ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm scale-[1.02]' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}>
-                      {item.shortLabel}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="col-span-2">
-                    <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.paymentName}</label>
-                    <input type="text" className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all" placeholder={subscriptionPaymentType === 'debt' ? (language === 'en' ? 'Mortgage, car loan...' : 'Ev kredisi, araç kredisi...') : (language === 'en' ? 'Netflix, rent, dues...' : 'Netflix, kira, aidat...')} value={subscriptionName} onChange={e => setSubscriptionName(e.target.value)} />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.monthlyAmount}</label>
-                    <input type="number" inputMode="decimal" step="0.01" className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all" placeholder="0" value={subscriptionAmount} onChange={e => setSubscriptionAmount(e.target.value)} />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.paymentDay}</label>
-                    <input type="number" min="1" max="28" inputMode="numeric" className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all" placeholder="15" value={subscriptionDueDay} onChange={e => setSubscriptionDueDay(e.target.value)} />
-                  </div>
-                  {subscriptionPaymentType === 'debt' && (
-                    <>
-                      <div>
-                        <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.totalInstallments}</label>
-                        <input type="number" min="1" inputMode="numeric" className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all" placeholder="120" value={subscriptionTotalInstallments} onChange={e => setSubscriptionTotalInstallments(e.target.value)} />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.paid}</label>
-                        <input type="number" min="0" inputMode="numeric" className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all" placeholder="0" value={subscriptionPaidInstallments} onChange={e => setSubscriptionPaidInstallments(e.target.value)} />
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                <div className="bg-gray-100/50 dark:bg-slate-800 p-1.5 rounded-2xl flex flex-wrap gap-1 border border-gray-100 dark:border-slate-700 transition-colors">
-                  {authorizedUsers.map(u => (
-                    <button key={u.id} type="button" onClick={() => handleSubscriptionUserChange(u.id)} className={`flex-1 py-3 rounded-xl text-sm font-bold transition-all duration-300 ${subscriptionUser === u.id ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm scale-[1.02]' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}>{u.name}</button>
-                  ))}
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide pl-2">{t.account}</label>
-                  <select className="w-full p-4 bg-gray-50/50 dark:bg-slate-800 text-gray-800 dark:text-white font-bold rounded-2xl border border-gray-200 dark:border-slate-700 appearance-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all cursor-pointer" value={subscriptionAccount} onChange={e => setSubscriptionAccount(e.target.value)}>
-                    {activeAccounts.length === 0 && <option value="">{t.selectCardFirst}</option>}
-                    {(activeAccounts.filter(a => a.userId === subscriptionUser).length > 0 ? activeAccounts.filter(a => a.userId === subscriptionUser) : activeAccounts).map(acc => (
-                      <option key={acc.id} value={acc.id}>{acc.name}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <button type="submit" className="w-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 py-4 rounded-2xl font-bold shadow-xl shadow-gray-200 dark:shadow-slate-800 active:scale-[0.98] transition-all hover:bg-black dark:hover:bg-gray-200 flex items-center justify-center gap-2">
-                  {editingSubscription ? <Edit2 size={18} /> : <Plus size={18} />}
-                  <span>{editingSubscription ? 'Değişikliği Kaydet' : t.addPayment}</span>
-                </button>
-              </form>
-
-              <div className="space-y-3">
-                {subscriptions.filter(item => item.status !== 0).map(item => {
-                  const account = activeAccounts.find(acc => acc.id === item.accountId)
-                  const paymentType = getRecurringPaymentType(item)
-                  const installmentInfo = getRecurringInstallmentInfo(item)
-                  return (
-                    <div key={item.id} className="bg-gray-50 dark:bg-slate-800 rounded-2xl p-4 border border-gray-100 dark:border-slate-700 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-black text-gray-800 dark:text-white truncate">{item.name}</p>
-                        <p className="text-[11px] font-bold text-gray-400">{paymentType.label} - {account?.name || t.noAccount} - {t.everyMonth} {item.dueDay || 15}</p>
-                        {installmentInfo && (
-                          <p className="text-[11px] font-bold text-gray-500 dark:text-gray-300 mt-1">
-                            {installmentInfo.nextInstallment}/{installmentInfo.total} taksit - Kalan {installmentInfo.remainingAfterThisMonth} - {money(installmentInfo.remainingDebt, { maximumFractionDigits: 0 })}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-sm font-black text-indigo-600 dark:text-indigo-400">{money(item.amount)}</span>
-                        <button type="button" onClick={() => handleEditSubscription(item)} className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-300 flex items-center justify-center hover:bg-indigo-100 dark:hover:bg-indigo-900/30 transition-colors" title="Kartı veya ödeme bilgilerini düzenle">
-                          <Edit2 size={16} />
-                        </button>
-                        <button type="button" onClick={() => handleDeleteSubscription(item.id)} className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-500 flex items-center justify-center hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors">
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  )
-                })}
-                {subscriptions.filter(item => item.status !== 0).length === 0 && null}
-              </div>
-            </div>
-          </div>
-        </div>
+        </>
       )}
+
+      {showSubscriptionModal && renderSubscriptionModal(isPaymentCalendar)}
 
       {
         showAddModal && (
-          <div className="absolute inset-0 z-[70] flex items-end sm:items-center justify-center pointer-events-none">
+          <div className={`${isPaymentCalendar ? 'fixed' : 'absolute'} inset-0 z-[70] flex items-end sm:items-center justify-center pointer-events-none`}>
             <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-md pointer-events-auto transition-opacity" onClick={() => { setShowAddModal(false); setTransactionStep(1); setAmount(''); setInstallmentAmountMode('total'); setEditingTransaction(null); }}></div>
             <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl w-full sm:w-[420px] h-[92vh] md:h-[85vh] md:max-h-[850px] rounded-t-[40px] sm:rounded-[40px] p-6 sm:p-8 relative z-10 animate-slide-up shadow-2xl flex flex-col pointer-events-auto border border-white/50 dark:border-slate-800/50 transition-colors overflow-x-hidden">
               <div className="w-16 h-1.5 bg-gray-300/50 rounded-full mx-auto mb-8 sm:hidden"></div>
@@ -5300,7 +5441,7 @@ function App() {
       )}
 
       {installmentDeleteChoice && (
-        <div className="absolute inset-0 z-[90] flex items-center justify-center p-4">
+        <div className={`${isPaymentCalendar ? 'fixed' : 'absolute'} inset-0 z-[90] flex items-center justify-center p-4`}>
           <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-md transition-all" onClick={dismissTransactionDelete}></div>
           <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl w-full max-w-[380px] rounded-[40px] p-8 relative z-10 animate-scale-up shadow-2xl border border-white/50 dark:border-slate-800/50">
             <div className="text-center mb-7">
@@ -5319,7 +5460,7 @@ function App() {
 
       {/* Confirmation Modal for Transaction Delete */}
       {showDeleteConfirmModal && !showIncomeModal && (
-        <div className="absolute inset-0 z-[80] flex items-center justify-center p-4">
+        <div className={`${isPaymentCalendar ? 'fixed' : 'absolute'} inset-0 z-[80] flex items-center justify-center p-4`}>
           <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-md transition-all" onClick={() => setShowDeleteConfirmModal(false)}></div>
           <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl w-full max-w-[360px] rounded-[40px] p-8 relative z-10 animate-scale-up shadow-2xl border border-white/50 dark:border-slate-800/50">
             <div className="text-center mb-8">
@@ -5358,7 +5499,7 @@ function App() {
 
       {/* Success Modal */}
       {showSuccessModal && (
-        <div className="absolute inset-0 z-[70] flex items-center justify-center p-4">
+        <div className={`${isPaymentCalendar ? 'fixed' : 'absolute'} inset-0 z-[70] flex items-center justify-center p-4`}>
           <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-md transition-all" onClick={() => setShowSuccessModal(false)}></div>
           <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl w-full max-w-[360px] rounded-[40px] p-8 relative z-10 animate-scale-up shadow-2xl border border-white/50 dark:border-slate-800/50">
             <div className="text-center mb-6">
