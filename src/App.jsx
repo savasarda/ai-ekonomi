@@ -140,6 +140,7 @@ function App() {
   const [limitModalUser, setLimitModalUser] = useState(null)
 
   const [showFutureDebtsModal, setShowFutureDebtsModal] = useState(false)
+  const [expandedPeriod, setExpandedPeriod] = useState()
   const [selectedMonthDetail, setSelectedMonthDetail] = useState(null) // { monthKey, selectedUserId }
   const [expandedInstallmentId, setExpandedInstallmentId] = useState(null)
   const [showCardsModal, setShowCardsModal] = useState(false)
@@ -727,12 +728,19 @@ function App() {
     }
   }
 
+  const closeBudgetDetail = () => {
+    if (!selectedMonthDetail?.fromPeriodSummary) {
+      setCurrentView('economy');
+      setExpandedPeriod(undefined);
+    }
+    setSelectedMonthDetail(null);
+  }
+
   const handleTouchEnd = async () => {
     // Check for Left-to-Right swipe (Back)
     if (touchStartX && touchEndX && (touchEndX - touchStartX > 120)) {
       if (currentView === 'budgetDetail') {
-        setCurrentView('economy');
-        setSelectedMonthDetail(null);
+        closeBudgetDetail();
       } else if (currentView === 'portfolio') {
         setCurrentView('economy');
       } else {
@@ -3366,10 +3374,8 @@ function App() {
         <header className="px-4 md:px-8 pt-[calc(1rem+var(--safe-area-inset-top))] pb-4 flex items-center justify-between bg-[#f0f2fb] dark:bg-slate-950 border-b border-gray-100 dark:border-slate-800 backdrop-blur-md sticky top-0 z-20 transition-colors">
           <div className="flex items-center gap-4">
             <button
-              onClick={() => {
-                setCurrentView('economy');
-                setSelectedMonthDetail(null);
-              }}
+              onClick={closeBudgetDetail}
+              aria-label={t.back}
               className="w-10 h-10 bg-white dark:bg-slate-800 shadow-sm rounded-xl flex items-center justify-center border border-gray-100 dark:border-slate-700 text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all active:scale-95"
             >
               <ArrowLeft size={20} strokeWidth={2.5} />
@@ -3395,6 +3401,7 @@ function App() {
                   const monthName = dateLabel(new Date(item.date + '-01'), { month: 'long', year: 'numeric' });
                   const isCurrent = item.date === currentMonth;
                   const isFuture = item.date > currentMonth;
+                  const isExpanded = item.date === (expandedPeriod === undefined ? currentMonth : expandedPeriod);
                   const isOverLimit = item.total > totalLimit;
                   const usedPercent = totalLimit > 0 ? Math.max(0, (item.total / totalLimit) * 100) : 0;
                   const limitLabel = totalLimit > 0
@@ -3404,100 +3411,117 @@ function App() {
                     }).format(usedPercent / 100))
                     : t.periodNoLimit;
 
+                  const progress = (
+                    <span className={`mt-2.5 flex items-center gap-2 ${isExpanded ? 'mb-4 sm:gap-3' : ''}`}>
+                      <span className={`h-1.5 flex-1 overflow-hidden rounded-full ${isExpanded ? 'bg-white/25' : 'bg-indigo-100 dark:bg-slate-800'}`} aria-hidden="true">
+                        <span
+                          className={`block h-full rounded-full ${isOverLimit ? 'bg-rose-400' : isExpanded ? 'bg-white' : 'bg-indigo-600'}`}
+                          style={{ width: `${Math.min(usedPercent, 100)}%` }}
+                        />
+                      </span>
+                      <span className={isExpanded ? 'text-xs font-medium text-indigo-100' : 'sr-only'}>
+                        {limitLabel}
+                      </span>
+                    </span>
+                  );
+                  const warning = isOverLimit && (
+                      <span className={`mt-2 flex items-center gap-1.5 text-xs font-bold ${isExpanded ? 'text-rose-200' : 'text-rose-700 dark:text-rose-300'}`}>
+                        <AlertTriangle size={14} aria-hidden="true" />
+                      {isFuture ? t.periodProjectedOverLimit : t.periodOverLimit}
+                    </span>
+                  );
+
                   return (
-                    <button
-                      type="button"
+                    <div
                       key={item.date}
-                      ref={isCurrent ? currentMonthRef : null}
-                      onClick={() => setSelectedMonthDetail({ monthKey: item.date, selectedUserId: activeUsers[0]?.id })}
-                      className={`block w-full rounded-2xl border text-left shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 ${
-                        isCurrent
-                          ? 'border-indigo-800 bg-gradient-to-br from-indigo-800 to-indigo-950 p-4 text-white sm:p-5'
-                          : 'border-indigo-100 bg-white p-3 text-slate-950 hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900 dark:text-white sm:p-4'
+                      ref={isExpanded || (expandedPeriod === null && isCurrent) ? currentMonthRef : null}
+                      className={`overflow-hidden rounded-2xl border shadow-sm ${
+                        isExpanded
+                          ? 'border-indigo-800 bg-gradient-to-br from-indigo-800 to-indigo-950 text-white'
+                          : 'border-indigo-100 bg-white text-slate-950 hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900 dark:text-white'
                       }`}
                     >
-                      <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                        <span className="flex flex-wrap items-center gap-2">
-                          <span className={`font-extrabold capitalize ${isCurrent ? 'text-xl sm:text-2xl' : 'text-sm sm:text-base'}`}>
-                            {monthName}
-                          </span>
-                          {(isCurrent || isFuture) && (
-                            <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${
-                              isCurrent ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200'
-                            }`}>
-                              {isCurrent ? t.currentMonth : t.future}
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        aria-controls={`period-summary-${item.date}`}
+                        onClick={() => setExpandedPeriod(isExpanded ? null : item.date)}
+                        className={`block w-full text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-400 ${
+                          isExpanded ? 'px-4 pt-4 sm:px-5 sm:pt-5' : 'p-3 sm:p-4'
+                        }`}
+                      >
+                        <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className={`font-extrabold capitalize ${isExpanded ? 'text-xl sm:text-2xl' : 'text-sm sm:text-base'}`}>
+                              {monthName}
                             </span>
-                          )}
-                        </span>
-                        {!isCurrent && (
-                          <span className="ml-auto flex items-center gap-1.5 font-extrabold tabular-nums sm:gap-2">
-                            <span className="whitespace-nowrap text-sm sm:text-base">{money(item.total)}</span>
-                            <ChevronRight size={17} aria-hidden="true" className="shrink-0 text-slate-500 dark:text-slate-400" />
-                          </span>
-                        )}
-                      </span>
-
-                      {isCurrent && (
-                        <span className="mt-3 block">
-                          <span className="block text-sm text-indigo-100">{t.periodTotalSpending}</span>
-                          <span className="block break-words text-3xl font-black tracking-tight tabular-nums sm:text-4xl">
-                            {money(item.total)}
-                          </span>
-                        </span>
-                      )}
-
-                      <span className={`mt-2.5 flex items-center gap-2 ${isCurrent ? 'mb-4 sm:gap-3' : ''}`}>
-                        <span className={`h-1.5 flex-1 overflow-hidden rounded-full ${isCurrent ? 'bg-white/25' : 'bg-indigo-100 dark:bg-slate-800'}`} aria-hidden="true">
-                          <span
-                            className={`block h-full rounded-full ${isOverLimit ? 'bg-rose-400' : isCurrent ? 'bg-white' : 'bg-indigo-600'}`}
-                            style={{ width: `${Math.min(usedPercent, 100)}%` }}
-                          />
-                        </span>
-                        <span className={isCurrent ? 'text-xs font-medium text-indigo-100' : 'sr-only'}>
-                          {limitLabel}
-                        </span>
-                      </span>
-
-                      {isCurrent && (
-                        <span className="grid grid-cols-2 gap-2">
-                          {activeUsers.map(user => {
-                            const accountIds = new Set(reportAccounts.filter(account => account.userId === user.id).map(account => account.id));
-                            const userMonthTotal = activeTransactions
-                              .filter(transaction => transaction.status === 1 && transaction.date.startsWith(item.date) && accountIds.has(transaction.accountId))
-                              .filter(isExpenseTransaction)
-                              .reduce((sum, transaction) => sum + transaction.amount, 0);
-
-                            if (userMonthTotal === 0) return null;
-
-                            return (
-                              <span key={user.id} className="min-w-0 rounded-xl bg-white/15 px-2.5 py-2 sm:px-3">
-                                <span className="flex items-center gap-1.5 text-xs font-semibold text-indigo-100">
-                                  <UserRound size={14} aria-hidden="true" className="shrink-0" />
-                                  <span className="truncate">{user.name}</span>
-                                </span>
-                                <span className="mt-0.5 block break-words text-sm font-extrabold tabular-nums sm:text-base">
-                                  {money(userMonthTotal)}
-                                </span>
+                            {(isCurrent || isFuture) && (
+                              <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                                isExpanded ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200'
+                              }`}>
+                                {isCurrent ? t.currentMonth : t.future}
                               </span>
-                            );
-                          })}
+                            )}
+                          </span>
+                          <span className="ml-auto flex items-center gap-1.5 font-extrabold tabular-nums sm:gap-2">
+                            {!isExpanded && <span className="whitespace-nowrap text-sm sm:text-base">{money(item.total)}</span>}
+                            {isExpanded ? <ChevronUp size={17} aria-hidden="true" /> : <ChevronDown size={17} aria-hidden="true" />}
+                          </span>
                         </span>
-                      )}
+                        {!isExpanded && progress}
+                        {!isExpanded && warning}
+                      </button>
 
-                      {isOverLimit && (
-                        <span className={`mt-2 flex items-center gap-1.5 text-xs font-bold ${isCurrent ? 'text-rose-200' : 'text-rose-700 dark:text-rose-300'}`}>
-                          <AlertTriangle size={14} aria-hidden="true" />
-                          {isFuture ? t.periodProjectedOverLimit : t.periodOverLimit}
-                        </span>
-                      )}
+                      <div id={`period-summary-${item.date}`} hidden={!isExpanded}>
+                        {isExpanded && (
+                          <div className="px-4 pb-4 sm:px-5 sm:pb-5">
+                            <span className="mt-3 block">
+                              <span className="block text-sm text-indigo-100">{t.periodTotalSpending}</span>
+                              <span className="block break-words text-3xl font-black tracking-tight tabular-nums sm:text-4xl">
+                                {money(item.total)}
+                              </span>
+                            </span>
+                            {progress}
+                            <span className="grid grid-cols-2 gap-2">
+                              {activeUsers.map(user => {
+                                const accountIds = new Set(reportAccounts.filter(account => account.userId === user.id).map(account => account.id));
+                                const userMonthTotal = activeTransactions
+                                  .filter(transaction => transaction.status === 1 && transaction.date.startsWith(item.date) && accountIds.has(transaction.accountId))
+                                  .filter(isExpenseTransaction)
+                                  .reduce((sum, transaction) => sum + transaction.amount, 0);
 
-                      {isCurrent && (
-                        <span className="mt-3 flex items-center justify-between gap-2 border-t border-white/25 pt-3 text-sm font-bold">
-                          {t.transactionDetails}
-                          <ChevronRight size={18} aria-hidden="true" className="shrink-0" />
-                        </span>
-                      )}
-                    </button>
+                                if (userMonthTotal === 0) return null;
+
+                                return (
+                                  <span key={user.id} className="min-w-0 rounded-xl bg-white/15 px-2.5 py-2 sm:px-3">
+                                    <span className="flex items-center gap-1.5 text-xs font-semibold text-indigo-100">
+                                      <UserRound size={14} aria-hidden="true" className="shrink-0" />
+                                      <span className="truncate">{user.name}</span>
+                                    </span>
+                                    <span className="mt-0.5 block break-words text-sm font-extrabold tabular-nums sm:text-base">
+                                      {money(userMonthTotal)}
+                                    </span>
+                                  </span>
+                                );
+                              })}
+                            </span>
+                            {warning}
+                            <button
+                              type="button"
+                              onClick={() => setSelectedMonthDetail({
+                                monthKey: item.date,
+                                selectedUserId: activeUsers[0]?.id,
+                                fromPeriodSummary: true,
+                              })}
+                              className="mt-3 flex w-full items-center justify-between gap-2 border-t border-white/25 pt-3 text-left text-sm font-bold focus-visible:outline-2 focus-visible:outline-indigo-300"
+                            >
+                              {t.transactionDetails}
+                              <ChevronRight size={18} aria-hidden="true" className="shrink-0" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   );
                 })}
               {monthlyBreakdown.length === 0 && (
