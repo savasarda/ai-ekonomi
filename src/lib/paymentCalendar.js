@@ -5,28 +5,30 @@ export function recurringOccurrenceIdentity(transaction) {
 }
 
 export function buildCalendarPayments(transactions, projections, cleanDescription) {
+  const isRecurring = (type) => type === 'subscription' || type === 'abonelik' || type === 'fixed'
   const occupied = new Set()
   const recorded = new Map()
 
   for (const transaction of transactions) {
-    if (transaction.type === 'gelir') continue
+    if (!isRecurring(transaction.type)) continue
     const identity = recurringOccurrenceIdentity(transaction)
-    const key = identity ? `plan:${identity.planId}:${identity.month}` : `transaction:${transaction.id}`
-    if (identity) occupied.add(key)
+    if (!identity) continue
+    const key = `${identity.planId}:${identity.month}`
+    occupied.add(key)
     if (transaction.status === 0 || transaction.status === '0') {
       continue
     }
     const existing = recorded.get(key)
-    if (existing && (!identity || String(transaction.id) !== `sub-${identity.planId}-${identity.month}`)) continue
+    if (existing && String(transaction.id) !== `sub-${identity.planId}-${identity.month}`) continue
     recorded.set(key, {
       ...transaction,
-      planId: identity?.planId,
+      planId: identity.planId,
       description: cleanDescription(transaction.description),
       recorded: true
     })
   }
 
   return [...recorded.values(), ...projections.filter(payment =>
-    !occupied.has(`plan:${payment.planId}:${payment.date.slice(0, 7)}`)
+    isRecurring(payment.type) && !occupied.has(`${payment.planId}:${payment.date.slice(0, 7)}`)
   )].sort((a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description))
 }

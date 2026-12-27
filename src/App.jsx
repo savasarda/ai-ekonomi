@@ -1733,14 +1733,6 @@ function App() {
   }
 
   const deleteTransactions = async (transactionIds) => {
-    if (currentView === 'paymentCalendar' && transactionIds.some(id => {
-      const transaction = activeTransactions.find(item => item.id === id)
-      const account = [...data.accounts, ...reportAccounts].find(item => item.id === transaction?.accountId)
-      return !account || !isAuthorized(account.userId)
-    })) {
-      alert(paymentCalendarCopy.accountPermission)
-      return
-    }
     const results = await Promise.all(transactionIds.map(softDeleteTransactionFromSupabase))
     const failedDelete = results.find(result => !result.ok)
     if (failedDelete) {
@@ -1931,8 +1923,7 @@ function App() {
       return
     }
 
-    if (!newAccount || (currentView === 'paymentCalendar' &&
-      !activeAccounts.some(account => account.id === newAccount && isAuthorized(account.userId)))) {
+    if (!newAccount) {
       alert("Lütfen bir hesap/kart seçiniz.")
       return
     }
@@ -2706,8 +2697,8 @@ function App() {
 
             <div className="overflow-y-auto custom-scrollbar pr-1 overscroll-contain">
               <form onSubmit={calendar ? submitCalendarPayment : handleAddSubscription} className="space-y-4 mb-6">
-                <div className={`bg-gray-100/50 dark:bg-slate-800 p-1.5 rounded-2xl grid ${calendar ? 'grid-cols-3' : 'grid-cols-2'} gap-1 border border-gray-100 dark:border-slate-700 transition-colors`}>
-                  {Object.entries(calendar ? { ...recurringPaymentTypes, fixed: { shortLabel: paymentCalendarCopy.fixed } } : recurringPaymentTypes).map(([key, item]) => (
+                <div className={`bg-gray-100/50 dark:bg-slate-800 p-1.5 rounded-2xl grid grid-cols-2 gap-1 border border-gray-100 dark:border-slate-700 transition-colors`}>
+                  {Object.entries(calendar ? { subscription: recurringPaymentTypes.subscription, fixed: { shortLabel: paymentCalendarCopy.fixed } } : recurringPaymentTypes).map(([key, item]) => (
                     <button key={key} type="button" onClick={() => setSubscriptionPaymentType(key)} className={`py-3 px-2 rounded-xl text-[11px] font-bold transition-all duration-300 ${subscriptionPaymentType === key ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm scale-[1.02]' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}>
                       {item.shortLabel}
                     </button>
@@ -2800,20 +2791,10 @@ function App() {
         </div>
   )
 
-  const isPaymentCalendar = currentView === 'paymentCalendar'
-  const renderPaymentCalendar = () => {
+  if (currentView === 'paymentCalendar') {
     const today = getIstanbulToday()
     const todayKey = formatDateKey(today)
-    const transactions = [
-      ...activeTransactions,
-      ...(data.transactions || []).filter(item => item.status === 0 || item.status === '0')
-    ]
-    const mergePayments = (projections) => buildCalendarPayments(transactions, projections, getDisplayDescription)
-    const calendarAccounts = [...data.accounts, ...reportAccounts.filter(account => account.id.startsWith('cash:'))]
-    const canRemoveExpense = (payment) => {
-      const account = calendarAccounts.find(item => item.id === payment.accountId)
-      return Boolean(account && isAuthorized(account.userId))
-    }
+    const mergePayments = (projections) => buildCalendarPayments(data.transactions || [], projections, getDisplayDescription)
     const getMonthPayments = (month) => {
       const first = parseDateKey(`${month}-01`)
       const last = new Date(first.getFullYear(), first.getMonth() + 1, 0)
@@ -2829,34 +2810,16 @@ function App() {
 
     return (
       <>
-        <div inert={showSubscriptionModal || showAddModal || showDeleteConfirmModal || Boolean(installmentDeleteChoice) || showSuccessModal}>
+        <div inert={showSubscriptionModal}>
           <PaymentCalendar
             today={todayKey}
             getMonthPayments={getMonthPayments}
             upcoming={upcoming}
             plans={subscriptions}
-            accounts={calendarAccounts}
+            accounts={data.accounts}
             language={language}
             money={money}
             canManage={canManage}
-            canRemoveExpense={canRemoveExpense}
-            onRemoveExpense={(id) => handleDeleteTransaction(id)}
-            onAddExpense={(dateKey) => {
-              const owner = authorizedUsers.find(user => activeAccounts.some(account => account.userId === user.id))
-              if (owner) handleUserChange(owner.id)
-              else setNewAccount('')
-              setEditingTransaction(null)
-              setAmount('')
-              setDescription('')
-              setDate(dateKey)
-              setTransactionCategory('other')
-              setCategoryTouched(false)
-              setIsInstallment(false)
-              setInstallmentCount(3)
-              setInstallmentAmountMode('total')
-              setTransactionStep(1)
-              setShowAddModal(true)
-            }}
             onBack={() => setCurrentView('economy')}
             onAdd={(day) => {
               resetSubscriptionForm()
@@ -2876,6 +2839,7 @@ function App() {
             }}
           />
         </div>
+        {showSubscriptionModal && renderSubscriptionModal(true)}
       </>
     )
   }
@@ -3997,9 +3961,7 @@ function App() {
   }
 
   return (
-    <div className={isPaymentCalendar ? 'relative' : 'min-h-screen bg-[#F2F4F8] dark:bg-slate-950 transition-colors duration-300 flex items-center justify-center p-0 sm:p-8 font-sans relative overflow-hidden'}>
-      {isPaymentCalendar ? renderPaymentCalendar() : (
-        <>
+    <div className="min-h-screen bg-[#F2F4F8] dark:bg-slate-950 transition-colors duration-300 flex items-center justify-center p-0 sm:p-8 font-sans relative overflow-hidden">
       {/* Background Blobs - Wrapped in a constrained container to prevent horizontal scroll */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
         <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-purple-300/30 dark:bg-purple-900/20 rounded-full blur-[100px] animate-fade-in"></div>
@@ -4428,14 +4390,11 @@ function App() {
       </div>
 
 
-        </>
-      )}
-
-      {showSubscriptionModal && renderSubscriptionModal(isPaymentCalendar)}
+      {showSubscriptionModal && renderSubscriptionModal()}
 
       {
         showAddModal && (
-          <div className={`${isPaymentCalendar ? 'fixed' : 'absolute'} inset-0 z-[70] flex items-end sm:items-center justify-center pointer-events-none`}>
+          <div className="absolute inset-0 z-[70] flex items-end sm:items-center justify-center pointer-events-none">
             <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-md pointer-events-auto transition-opacity" onClick={() => { setShowAddModal(false); setTransactionStep(1); setAmount(''); setInstallmentAmountMode('total'); setEditingTransaction(null); }}></div>
             <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl w-full sm:w-[420px] h-[92vh] md:h-[85vh] md:max-h-[850px] rounded-t-[40px] sm:rounded-[40px] p-6 sm:p-8 relative z-10 animate-slide-up shadow-2xl flex flex-col pointer-events-auto border border-white/50 dark:border-slate-800/50 transition-colors overflow-x-hidden">
               <div className="w-16 h-1.5 bg-gray-300/50 rounded-full mx-auto mb-8 sm:hidden"></div>
@@ -5441,7 +5400,7 @@ function App() {
       )}
 
       {installmentDeleteChoice && (
-        <div className={`${isPaymentCalendar ? 'fixed' : 'absolute'} inset-0 z-[90] flex items-center justify-center p-4`}>
+        <div className="absolute inset-0 z-[90] flex items-center justify-center p-4">
           <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-md transition-all" onClick={dismissTransactionDelete}></div>
           <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl w-full max-w-[380px] rounded-[40px] p-8 relative z-10 animate-scale-up shadow-2xl border border-white/50 dark:border-slate-800/50">
             <div className="text-center mb-7">
@@ -5460,7 +5419,7 @@ function App() {
 
       {/* Confirmation Modal for Transaction Delete */}
       {showDeleteConfirmModal && !showIncomeModal && (
-        <div className={`${isPaymentCalendar ? 'fixed' : 'absolute'} inset-0 z-[80] flex items-center justify-center p-4`}>
+        <div className="absolute inset-0 z-[80] flex items-center justify-center p-4">
           <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-md transition-all" onClick={() => setShowDeleteConfirmModal(false)}></div>
           <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl w-full max-w-[360px] rounded-[40px] p-8 relative z-10 animate-scale-up shadow-2xl border border-white/50 dark:border-slate-800/50">
             <div className="text-center mb-8">
@@ -5499,7 +5458,7 @@ function App() {
 
       {/* Success Modal */}
       {showSuccessModal && (
-        <div className={`${isPaymentCalendar ? 'fixed' : 'absolute'} inset-0 z-[70] flex items-center justify-center p-4`}>
+        <div className="absolute inset-0 z-[70] flex items-center justify-center p-4">
           <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-md transition-all" onClick={() => setShowSuccessModal(false)}></div>
           <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl w-full max-w-[360px] rounded-[40px] p-8 relative z-10 animate-scale-up shadow-2xl border border-white/50 dark:border-slate-800/50">
             <div className="text-center mb-6">

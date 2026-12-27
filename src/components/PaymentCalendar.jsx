@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, CreditCard, Plus, Receipt, Repeat, Wallet } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Repeat, Wallet } from 'lucide-react'
 import { paymentCalendarTranslations } from '../i18n'
 import './PaymentCalendar.css'
 
 const serviceMarks = [
-  [/netflix/i, 'N', 'bg-neutral-950 text-red-500'],
+  [/netflix/i, 'N', 'bg-neutral-950 text-red-500', '/logos/netflix.ico'],
   [/spotify/i, '≋', 'bg-green-500 text-black'],
   [/figma/i, 'F', 'bg-neutral-950 text-orange-300'],
   [/dropbox/i, '◆', 'bg-blue-600 text-white'],
@@ -13,32 +13,31 @@ const serviceMarks = [
   [/you\s?tube/i, '▶', 'bg-red-600 text-white'],
   [/\bapple\b|icloud/i, '●', 'bg-slate-900 text-white'],
   [/disney/i, 'D+', 'bg-blue-950 text-white'],
-  [/\bamazon\b|prime video/i, 'a', 'bg-sky-700 text-white'],
+  [/amazon|prime\s*video/i, 'a', 'bg-white text-slate-900', '/logos/amazon.ico'],
+  [/trendyol|\bty\s*plus\b/i, 't', 'bg-orange-600 text-white', '/logos/trendyol.ico'],
   [/chat\s?gpt|open\s?ai/i, '✳', 'bg-teal-800 text-white']
 ]
 
 const getServiceMark = payment => serviceMarks.find(([pattern]) => pattern.test(payment.description))
 
-function PaymentIcon({ payment, compact = false }) {
+function PaymentIcon({ payment, count = 1 }) {
   const mark = getServiceMark(payment)
-  const Icon = payment.type === 'debt' ? CreditCard
-    : payment.type === 'fixed' || payment.type === 'cash' ? Wallet
-      : payment.planId ? Repeat : Receipt
+  const Icon = payment.type === 'fixed' ? Wallet : Repeat
+  const size = count > 2 ? 'size-3 text-[8px]' : count > 1 ? 'size-4 text-[9px]' : 'size-6 text-sm'
   return (
-    <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-md font-black ${compact ? 'size-4 text-[9px]' : 'size-6 text-sm'} ${mark?.[2] || 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'}`}>
-      {mark ? mark[1] : <Icon size={compact ? 10 : 14} />}
+    <span aria-hidden="true" className={`grid shrink-0 place-items-center overflow-hidden rounded-md font-black ${size} ${mark?.[2] || 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'}`}>
+      {mark?.[3] ? <img src={mark[3]} alt="" className="size-full object-contain" /> : mark ? mark[1] : <Icon size={count > 1 ? 9 : 14} />}
     </span>
   )
 }
 
-export default function PaymentCalendar({ today, getMonthPayments, upcoming, plans, accounts, language, money, canManage, canRemoveExpense, onBack, onAdd, onAddExpense, onEdit, onDeactivate, onRemoveExpense }) {
+export default function PaymentCalendar({ today, getMonthPayments, upcoming, plans, accounts, language, money, canManage, onBack, onAdd, onEdit, onDeactivate }) {
   const [month, setMonth] = useState(today.slice(0, 7))
   const [direction, setDirection] = useState('')
   const [selectedDay, setSelectedDay] = useState('')
   const [selectedPayment, setSelectedPayment] = useState('')
   const [pendingPlan, setPendingPlan] = useState(null)
   const [error, setError] = useState('')
-  const [addDate, setAddDate] = useState(null)
   const details = useRef(null)
   const english = language === 'en'
   const copy = paymentCalendarTranslations[english ? 'en' : 'tr']
@@ -71,7 +70,6 @@ export default function PaymentCalendar({ today, getMonthPayments, upcoming, pla
     setSelectedDay('')
     setSelectedPayment('')
     setError('')
-    setAddDate(null)
   }
 
   function selectDay(date, paymentId = '') {
@@ -81,7 +79,6 @@ export default function PaymentCalendar({ today, getMonthPayments, upcoming, pla
     setSelectedDay(date)
     setSelectedPayment(paymentId)
     setError('')
-    setAddDate(null)
     requestAnimationFrame(() => details.current?.scrollIntoView({ block: 'nearest' }))
   }
 
@@ -114,20 +111,13 @@ export default function PaymentCalendar({ today, getMonthPayments, upcoming, pla
   }
 
   return (
-    <main className="min-h-dvh bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-white">
+    <main className="min-h-dvh overflow-x-clip bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-white">
       <div className="mx-auto max-w-lg px-4 pb-10 pt-[max(1rem,env(safe-area-inset-top))]">
         <header className="flex items-center justify-between gap-2">
           <button type="button" onClick={onBack} className={control} aria-label={copy.back}><ArrowLeft size={22} /></button>
           <h1 className="text-center text-lg font-black">{copy.title}</h1>
-          <button type="button" onClick={() => setAddDate(addDate === '' ? null : '')} className={`${control} bg-indigo-600 text-white hover:bg-indigo-700 dark:hover:bg-indigo-700`} aria-label={copy.add} aria-expanded={addDate === ''}><Plus size={22} /></button>
+          <button type="button" onClick={() => onAdd()} className={`${control} bg-indigo-600 text-white hover:bg-indigo-700 dark:hover:bg-indigo-700`} aria-label={copy.add}><Plus size={22} /></button>
         </header>
-
-        {addDate === '' && (
-          <div className="mt-2 flex flex-wrap justify-end gap-2">
-            <button type="button" onClick={() => { setAddDate(null); onAddExpense(month === today.slice(0, 7) ? today : `${month}-01`) }} className="min-h-11 rounded-xl bg-indigo-100 px-3 text-sm font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">{copy.addExpense}</button>
-            <button type="button" onClick={() => { setAddDate(null); onAdd() }} className="min-h-11 rounded-xl bg-slate-100 px-3 text-sm font-bold dark:bg-slate-800">{copy.addPlan}</button>
-          </div>
-        )}
 
         <section aria-live="polite" className="my-6 text-center">
           <p className="break-words text-3xl font-black tracking-tight tabular-nums sm:text-4xl">{money(sum(payments))}</p>
@@ -156,17 +146,17 @@ export default function PaymentCalendar({ today, getMonthPayments, upcoming, pla
                 }
                 const date = `${month}-${String(day).padStart(2, '0')}`
                 const due = byDay.get(date) || []
-                const icons = [...due.filter(getServiceMark), ...due.filter(payment => !getServiceMark(payment))].slice(0, 2)
+                const icons = [...due.filter(getServiceMark), ...due.filter(payment => !getServiceMark(payment))].slice(0, 3)
                 return (
                   <button type="button" key={index} onClick={() => selectDay(date, due.length === 1 ? due[0].id : '')}
                     aria-label={`${dateLabel(date)}, ${due.length} ${copy.payment}`} aria-pressed={date === selectedDay} aria-current={date === today ? 'date' : undefined}
                     className={`relative grid min-h-11 min-w-0 place-items-center rounded-lg text-xs font-bold focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-indigo-500 ${date === selectedDay ? 'bg-indigo-100 dark:bg-indigo-900' : 'hover:bg-slate-100 dark:hover:bg-slate-800'} ${date === today ? 'text-indigo-700 dark:text-indigo-300' : ''}`}>
                     {due.length ? <>
                       <span className="flex max-w-full items-center justify-center">
-                        {icons.map(payment => <PaymentIcon key={payment.id} payment={payment} compact={icons.length > 1} />)}
+                        {icons.map(payment => <PaymentIcon key={payment.id} payment={payment} count={icons.length} />)}
                       </span>
                       <span className="absolute bottom-0.5 right-0.5 rounded bg-white px-0.5 text-[9px] leading-3 dark:bg-slate-900">{day}</span>
-                      {due.length > 2 && <span className="absolute left-0 top-0 rounded bg-indigo-600 px-0.5 text-[8px] leading-3 text-white">+{due.length - 2}</span>}
+                      {due.length > icons.length && <span className="absolute left-0 top-0 rounded bg-indigo-600 px-0.5 text-[8px] leading-3 text-white">+{due.length - icons.length}</span>}
                     </> : day}
                   </button>
                 )
@@ -182,14 +172,8 @@ export default function PaymentCalendar({ today, getMonthPayments, upcoming, pla
           <section ref={details} className="mt-6 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-center justify-between gap-2">
               <h2 className="px-2 text-sm font-black capitalize">{dateLabel(selectedDay)}</h2>
-              <button type="button" onClick={() => setAddDate(addDate === selectedDay ? null : selectedDay)} className={control} aria-label={copy.addForDay} aria-expanded={addDate === selectedDay}><Plus size={19} /></button>
+              {dayOfMonth <= 28 && <button type="button" onClick={() => onAdd(dayOfMonth)} className={control} aria-label={copy.addForDay}><Plus size={19} /></button>}
             </div>
-            {addDate === selectedDay && (
-              <div className="mb-2 flex flex-wrap gap-2 px-2">
-                <button type="button" onClick={() => { setAddDate(null); onAddExpense(selectedDay) }} className="min-h-11 rounded-xl bg-indigo-100 px-3 text-sm font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">{copy.addExpense}</button>
-                {dayOfMonth <= 28 && <button type="button" onClick={() => { setAddDate(null); onAdd(dayOfMonth) }} className="min-h-11 rounded-xl bg-slate-100 px-3 text-sm font-bold dark:bg-slate-800">{copy.addPlan}</button>}
-              </div>
-            )}
             {selectedPayments.length ? selectedPayments.map(payment => paymentRow(payment, () => {
               setSelectedPayment(payment.id)
               setError('')
@@ -198,9 +182,6 @@ export default function PaymentCalendar({ today, getMonthPayments, upcoming, pla
               <div className="mt-2 space-y-2 border-t border-slate-200 p-2 pt-3 text-sm dark:border-slate-700">
                 <p className="break-words font-bold">{focused.description}</p>
                 <p className="text-slate-600 dark:text-slate-300">{accounts.find(account => account.id === focused.accountId)?.name || copy.missingAccount} · {focused.recorded ? copy.recorded : copy.scheduled}</p>
-                {focused.recorded && canRemoveExpense(focused) && (
-                  <button type="button" onClick={() => onRemoveExpense(focused.id)} className="min-h-11 rounded-xl bg-rose-50 px-3 font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-200">{copy.removeExpense}</button>
-                )}
                 {manageable && (
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => onEdit(plan)} className="min-h-11 rounded-xl bg-indigo-100 px-3 font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">{copy.editPlan}</button>
