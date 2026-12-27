@@ -9,7 +9,7 @@ function PaymentLogo({ src, count = 1 }) {
   return src && <img src={src} alt="" className={`${size} shrink-0 rounded-sm object-contain`} />
 }
 
-export default function PaymentCalendar({ today, getMonthPayments, upcoming, plans, accounts, language, money, canManage, onBack, onAdd, onEdit, onDeactivate }) {
+export default function PaymentCalendar({ today, getMonthPayments, upcoming, plans, accounts, language, money, canManage, onBack, onManage, onAdd, onEdit, onDeactivate }) {
   const [month, setMonth] = useState(today.slice(0, 7))
   const [direction, setDirection] = useState('')
   const [selectedDay, setSelectedDay] = useState('')
@@ -96,6 +96,9 @@ export default function PaymentCalendar({ today, getMonthPayments, upcoming, pla
           <h1 className="text-center text-lg font-black">{copy.title}</h1>
           <button type="button" onClick={() => onAdd()} className={`${control} bg-indigo-600 text-white hover:bg-indigo-700 dark:hover:bg-indigo-700`} aria-label={copy.add}><Plus size={22} /></button>
         </header>
+        <div className="mt-2 flex justify-center">
+          <button type="button" onClick={onManage} className="min-h-11 rounded-xl px-4 text-sm font-bold text-indigo-700 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-indigo-300 dark:hover:bg-indigo-950">{copy.managePlans}</button>
+        </div>
 
         <section aria-live="polite" className="my-6 text-center">
           <p className="break-words text-3xl font-black tracking-tight tabular-nums sm:text-4xl">{money(sum(payments))}</p>

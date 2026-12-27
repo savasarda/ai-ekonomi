@@ -17,7 +17,7 @@ import SettingsModal from './components/Modals/SettingsModal'
 
 import { moneyTips } from './data/moneyTips'
 import { requestNotificationPermission } from './lib/firebase'
-import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, Settings, Eye, EyeOff, Home, Repeat, History, Undo2, CalendarDays } from 'lucide-react'
+import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, Settings, Eye, EyeOff, Home, History, Undo2, CalendarDays } from 'lucide-react'
 
 import WelcomeScreen from './components/WelcomeScreen'
 import NeedsList from './components/NeedsList'
@@ -127,6 +127,8 @@ function App() {
   const [refundPurchase, setRefundPurchase] = useState(null)
   const [showLimitModal, setShowLimitModal] = useState(false)
   const [showSubscriptionModal, setShowSubscriptionModal] = useState(false)
+  const [showCalendarPlanList, setShowCalendarPlanList] = useState(false)
+  const subscriptionFormRef = useRef(null)
   const [savingCalendarPayment, setSavingCalendarPayment] = useState(false)
   const calendarPaymentSave = useRef(false)
   const [editingSubscription, setEditingSubscription] = useState(null)
@@ -239,15 +241,14 @@ function App() {
   const [passwordInput, setPasswordInput] = useState('')
 
   // Menu Reordering State
-  const defaultMenuOrder = ['future', 'cashflow', 'subscriptions', 'paymentCalendar', 'limit', 'extract', 'settings']
+  const defaultMenuOrder = ['future', 'cashflow', 'paymentCalendar', 'limit', 'extract', 'settings']
   const [menuOrder, setMenuOrder] = useState(() => {
     const saved = localStorage.getItem('menuOrder')
     if (saved) {
       const parsed = JSON.parse(saved)
-      let finalOrder = parsed.filter(item => !['feedback', 'portfolio', 'cards', 'users', 'reset', 'family'].includes(item))
+      const finalOrder = parsed.filter(item => !['feedback', 'portfolio', 'cards', 'users', 'reset', 'family', 'subscriptions'].includes(item))
       if (!finalOrder.includes('cashflow')) finalOrder.splice(Math.min(1, finalOrder.length), 0, 'cashflow')
-      if (!finalOrder.includes('subscriptions')) finalOrder.splice(1, 0, 'subscriptions')
-      if (!finalOrder.includes('paymentCalendar')) finalOrder.splice(finalOrder.indexOf('subscriptions') + 1, 0, 'paymentCalendar')
+      if (!finalOrder.includes('paymentCalendar')) finalOrder.splice(2, 0, 'paymentCalendar')
       if (!finalOrder.includes('settings')) finalOrder.push('settings')
       return finalOrder
     }
@@ -1624,7 +1625,7 @@ function App() {
     setSubscriptionDueDay('15')
     setEditingSubscription(null)
     if (currentView === 'paymentCalendar') {
-      setShowSubscriptionModal(false)
+      if (!showCalendarPlanList) setShowSubscriptionModal(false)
       return
     }
     setSuccessMessage(isEditingSubscription ? 'Kart ve ödeme bilgileri güncellendi.' : 'Tekrarlayan ödeme kaydedildi. Günü gelince harcamalara otomatik eklenecek.')
@@ -2679,7 +2680,35 @@ function App() {
     }
   }
 
-  const renderSubscriptionModal = (calendar = false) => (
+  const canManageCalendarPlan = (plan) => {
+    const owner = data.accounts.find(account => account.id === plan.accountId)?.userId || plan.userId
+    return isAuthorized(owner) && (!plan.userId || isAuthorized(plan.userId))
+  }
+
+  const editCalendarPlan = (plan) => {
+    const account = data.accounts.find(item => item.id === plan.accountId)
+    handleEditSubscription({ ...plan, userId: plan.userId || account?.userId })
+  }
+
+  const deactivateCalendarPlan = async (id) => {
+    const plan = subscriptions.find(item => item.id === id && item.status !== 0)
+    if (!plan || !canManageCalendarPlan(plan) || calendarPaymentSave.current) return false
+    calendarPaymentSave.current = true
+    setSavingCalendarPayment(true)
+    try {
+      if (!(await deleteRecurringPaymentFromSupabase(id, true))) return false
+      setSubscriptions(previous => previous.map(item => item.id === id ? { ...item, status: 0 } : item))
+      if (editingSubscription?.id === id) resetSubscriptionForm()
+      return true
+    } catch {
+      return false
+    } finally {
+      calendarPaymentSave.current = false
+      setSavingCalendarPayment(false)
+    }
+  }
+
+  const renderSubscriptionModal = (calendar = false, showPlans = !calendar) => (
         <div className={`${calendar ? 'fixed' : 'absolute'} inset-0 z-[70] flex items-end sm:items-center justify-center pointer-events-none`}>
           <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-md pointer-events-auto transition-opacity" onClick={closeSubscriptionModal}></div>
           <div role={calendar ? 'dialog' : undefined} aria-modal={calendar || undefined}
@@ -2689,16 +2718,16 @@ function App() {
             <div className="w-16 h-1.5 bg-gray-300/50 rounded-full mx-auto mb-8 sm:hidden"></div>
             <div className="flex justify-between items-center mb-6">
               <div>
-                <h3 id={calendar ? 'payment-plan-dialog-title' : undefined} className="text-2xl font-black text-gray-800 dark:text-white tracking-tight transition-colors">{calendar ? (editingSubscription ? paymentCalendarCopy.editPlan : t.addPayment) : (editingSubscription ? 'Ödemeyi Düzenle' : t.recurringPayments)}</h3>
+                <h3 id={calendar ? 'payment-plan-dialog-title' : undefined} className="text-2xl font-black text-gray-800 dark:text-white tracking-tight transition-colors">{calendar ? (showPlans ? paymentCalendarCopy.managePlans : (editingSubscription ? paymentCalendarCopy.editPlan : t.addPayment)) : (editingSubscription ? 'Ödemeyi Düzenle' : t.recurringPayments)}</h3>
                 <p className="text-sm text-gray-500 font-medium">{language === 'en' ? 'Automatically write subscriptions, loans, and fixed expenses' : 'Abonelik, kredi ve sabit giderleri otomatik yaz'}</p>
               </div>
               <button onClick={closeSubscriptionModal} autoFocus={calendar} aria-label={paymentCalendarCopy.close} className="w-10 h-10 shrink-0 rounded-full bg-gray-50 dark:bg-slate-800 flex items-center justify-center text-gray-400 font-bold text-xl hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors">x</button>
             </div>
 
-            <div className="overflow-y-auto custom-scrollbar pr-1 overscroll-contain">
-              <form onSubmit={calendar ? submitCalendarPayment : handleAddSubscription} className="space-y-4 mb-6">
-                <div className={`bg-gray-100/50 dark:bg-slate-800 p-1.5 rounded-2xl grid grid-cols-2 gap-1 border border-gray-100 dark:border-slate-700 transition-colors`}>
-                  {Object.entries(calendar ? { subscription: recurringPaymentTypes.subscription, fixed: { shortLabel: paymentCalendarCopy.fixed } } : recurringPaymentTypes).map(([key, item]) => (
+            <div className="flex min-h-0 flex-col overflow-y-auto custom-scrollbar pr-1 overscroll-contain">
+              <form ref={calendar ? subscriptionFormRef : undefined} onSubmit={calendar ? submitCalendarPayment : handleAddSubscription} className="shrink-0 space-y-4 mb-6">
+                <div className={`bg-gray-100/50 dark:bg-slate-800 p-1.5 rounded-2xl grid ${calendar && showPlans ? 'grid-cols-3' : 'grid-cols-2'} gap-1 border border-gray-100 dark:border-slate-700 transition-colors`}>
+                  {Object.entries(calendar ? { subscription: recurringPaymentTypes.subscription, fixed: { shortLabel: paymentCalendarCopy.fixed }, ...(showPlans ? { debt: recurringPaymentTypes.debt } : {}) } : recurringPaymentTypes).map(([key, item]) => (
                     <button key={key} type="button" onClick={() => setSubscriptionPaymentType(key)} className={`py-3 px-2 rounded-xl text-[11px] font-bold transition-all duration-300 ${subscriptionPaymentType === key ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm scale-[1.02]' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}>
                       {item.shortLabel}
                     </button>
@@ -2756,11 +2785,12 @@ function App() {
                 </button>
               </form>
 
-              {!calendar && <div className="space-y-3">
+              {showPlans && <div className={calendar ? 'order-first mb-5 space-y-3' : 'space-y-3'}>
                 {subscriptions.filter(item => item.status !== 0).map(item => {
                   const account = activeAccounts.find(acc => acc.id === item.accountId)
                   const paymentType = getRecurringPaymentType(item)
                   const installmentInfo = getRecurringInstallmentInfo(item)
+                  const disabled = calendar && (savingCalendarPayment || !canManageCalendarPlan(item))
                   return (
                     <div key={item.id} className="bg-gray-50 dark:bg-slate-800 rounded-2xl p-4 border border-gray-100 dark:border-slate-700 flex items-center justify-between gap-3">
                       <div className="min-w-0">
@@ -2774,10 +2804,25 @@ function App() {
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="text-sm font-black text-indigo-600 dark:text-indigo-400">{money(item.amount)}</span>
-                        <button type="button" onClick={() => handleEditSubscription(item)} className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-300 flex items-center justify-center hover:bg-indigo-100 dark:hover:bg-indigo-900/30 transition-colors" title="Kartı veya ödeme bilgilerini düzenle">
+                        <button type="button" disabled={disabled} onClick={() => {
+                          if (!calendar) {
+                            handleEditSubscription(item)
+                            return
+                          }
+                          editCalendarPlan(item)
+                          subscriptionFormRef.current?.scrollIntoView({ block: 'start' })
+                        }} aria-label={calendar ? paymentCalendarCopy.editPlan : undefined} className="w-9 h-9 rounded-xl bg-indigo-50 disabled:opacity-40 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-300 flex items-center justify-center hover:bg-indigo-100 dark:hover:bg-indigo-900/30 transition-colors" title="Kartı veya ödeme bilgilerini düzenle">
                           <Edit2 size={16} />
                         </button>
-                        <button type="button" onClick={() => handleDeleteSubscription(item.id)} className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-500 flex items-center justify-center hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors">
+                        <button type="button" disabled={disabled} onClick={async () => {
+                          if (!calendar) {
+                            await handleDeleteSubscription(item.id)
+                            return
+                          }
+                          if (window.confirm(paymentCalendarCopy.confirmDeactivate) && !(await deactivateCalendarPlan(item.id))) {
+                            alert(paymentCalendarCopy.deactivateError)
+                          }
+                        }} aria-label={calendar ? paymentCalendarCopy.deactivate : undefined} className="w-9 h-9 rounded-xl bg-red-50 disabled:opacity-40 dark:bg-red-900/20 text-red-500 flex items-center justify-center hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors">
                           <Trash2 size={16} />
                         </button>
                       </div>
@@ -2803,10 +2848,6 @@ function App() {
     }
     const upcoming = mergePayments(getRecurringOccurrencesForRange(today, addDays(today, 30)))
       .filter(payment => !payment.recorded)
-    const canManage = (plan) => {
-      const owner = data.accounts.find(account => account.id === plan.accountId)?.userId || plan.userId
-      return isAuthorized(owner) && (!plan.userId || isAuthorized(plan.userId))
-    }
 
     return (
       <>
@@ -2819,27 +2860,30 @@ function App() {
             accounts={data.accounts}
             language={language}
             money={money}
-            canManage={canManage}
+            canManage={canManageCalendarPlan}
+            onManage={() => {
+              resetSubscriptionForm()
+              setShowCalendarPlanList(true)
+              if (authorizedUsers.length) handleSubscriptionUserChange(authorizedUsers[0].id)
+              setShowSubscriptionModal(true)
+            }}
             onBack={() => setCurrentView('economy')}
             onAdd={(day) => {
+              setShowCalendarPlanList(false)
               resetSubscriptionForm()
               if (authorizedUsers.length) handleSubscriptionUserChange(authorizedUsers[0].id)
               if (day) setSubscriptionDueDay(String(day))
               setShowSubscriptionModal(true)
             }}
             onEdit={(plan) => {
-              const account = data.accounts.find(item => item.id === plan.accountId)
-              handleEditSubscription({ ...plan, userId: plan.userId || account?.userId })
+              setShowCalendarPlanList(false)
+              editCalendarPlan(plan)
               setShowSubscriptionModal(true)
             }}
-            onDeactivate={async (id) => {
-              if (!(await deleteRecurringPaymentFromSupabase(id, true))) return false
-              setSubscriptions(previous => previous.map(item => item.id === id ? { ...item, status: 0 } : item))
-              return true
-            }}
+            onDeactivate={deactivateCalendarPlan}
           />
         </div>
-        {showSubscriptionModal && renderSubscriptionModal(true)}
+        {showSubscriptionModal && renderSubscriptionModal(true, showCalendarPlanList)}
       </>
     )
   }
@@ -4132,7 +4176,6 @@ function App() {
                         case 'limit': setLimitModalUser(activeUsers[0]?.id); setShowLimitModal(true); break;
                         case 'future': setSelectedMonthDetail(null); setCurrentView('budgetDetail'); break;
                         case 'cashflow': setCurrentView('cashflow'); break;
-                        case 'subscriptions': setShowSubscriptionModal(true); break;
                         case 'paymentCalendar': setCurrentView('paymentCalendar'); break;
                         case 'cards': setShowCardsModal(true); break;
                         case 'reset': handleResetAllData(); break;
@@ -4149,7 +4192,6 @@ function App() {
                     case 'limit': label = 'Limit'; IconComponent = Gauge; break;
                     case 'future': label = t.periods; IconComponent = Calendar; break;
                     case 'cashflow': label = t.cashFlow; IconComponent = BarChart3; break;
-                    case 'subscriptions': label = t.recurringPayments; IconComponent = Repeat; break;
                     case 'paymentCalendar': label = paymentCalendarCopy.title; IconComponent = CalendarDays; break;
                     case 'cards': label = language === 'en' ? 'Cards' : 'Kartlar'; IconComponent = CreditCard; break;
                     case 'feedback': label = 'İstekler'; IconComponent = MessageSquare; break;
