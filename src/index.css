@@ -231,8 +231,19 @@ input[type=number] {
 
   .statement-filters {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(6.5rem, 100%), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(4.75rem, 100%), 1fr));
     gap: 0.25rem;
+  }
+
+  @media (max-width: 639px) {
+    .statement-sheet {
+      height: 100vh;
+      height: 100dvh;
+      padding-top: max(0.75rem, env(safe-area-inset-top));
+      border-radius: 0;
+    }
+
+    .statement-toolbar { top: calc(-1 * max(0.75rem, env(safe-area-inset-top))); }
   }
 
   @media (min-width: 640px) {

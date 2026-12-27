@@ -19,7 +19,7 @@ import SettingsModal from './components/Modals/SettingsModal'
 
 import { moneyTips } from './data/moneyTips'
 import { requestNotificationPermission } from './lib/firebase'
-import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, ChevronRight, UserRound, Settings, Eye, EyeOff, Home, History, Undo2, CalendarDays } from 'lucide-react'
+import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, ChevronRight, UserRound, ShoppingBag, Repeat, X, Settings, Eye, EyeOff, Home, History, Undo2, CalendarDays } from 'lucide-react'
 
 import WelcomeScreen from './components/WelcomeScreen'
 import NeedsList from './components/NeedsList'
@@ -291,6 +291,7 @@ function App() {
 
   // Extract Filter
   const [extractFilterUser, setExtractFilterUser] = useState(null)
+  const [statementExpenseFilter, setStatementExpenseFilter] = useState('all')
   const [extractMonth, setExtractMonth] = useState(() => {
     const date = new Date()
     date.setMonth(date.getMonth() - 1)
@@ -1849,13 +1850,7 @@ function App() {
       .filter(item => item.total > 0)
       .sort((a, b) => b.total - a.total)
 
-    const topTransactions = transactions
-      .filter(isExpenseTransaction)
-      .filter(item => !isRefund(item))
-      .sort((a, b) => b.amount - a.amount)
-      .slice(0, 5)
-
-    return { transactions, income, expenses, recurringExpenses, net, userBreakdown, topTransactions }
+    return { transactions, income, expenses, recurringExpenses, net, userBreakdown }
   }
 
   const monthlyReport = getMonthlyReport()
@@ -1872,19 +1867,54 @@ function App() {
     if (!result.ok) throw new Error(result.message)
     setData(prev => ({ ...prev, transactions: [...prev.transactions.filter(t => t.id !== id), row] }))
   }
-  const purchaseExpenses = monthlyReport.transactions.filter(item =>
-    item.type !== 'cash' && !isRefund(item) && isExpenseTransaction(item) && !getRecurringTransactionLabel(item.type) &&
-    !/\[(?:tekrar|abonelik):/.test(item.description || '')
-  ).sort((a, b) => b.amount - a.amount)
-  const oneOffExpenses = purchaseExpenses.filter(item => !isInstallmentPurchase(item))
-  const monthInstallments = purchaseExpenses.filter(isInstallmentPurchase)
-  const installmentTotal = monthInstallments.reduce((sum, item) => sum + item.amount, 0)
-  const oneOffTotal = oneOffExpenses.reduce((sum, item) => sum + item.amount, 0)
-  const renderStatementOwner = (accountId) => {
-    if (extractFilterUser !== null) return null
-    const account = activeAccounts.find(item => item.id === accountId)
-    const owner = activeUsers.find(user => user.id === account?.userId)
-    return owner?.name && <small className="ml-2 text-gray-500 dark:text-gray-400">{owner.name}</small>
+  const getStatementExpenseKind = transaction => {
+    if (isRefund(transaction) || transaction.type === 'cash') return transaction.type
+    if (getRecurringTransactionLabel(transaction.type)) return normalizeRecurringPaymentType(transaction.type)
+    if (/\[abonelik:/.test(transaction.description || '')) return 'subscription'
+    if (isInstallmentPurchase(transaction) && !/\[tekrar:/.test(transaction.description || '')) return 'installment'
+    return 'purchase'
+  }
+  const statementExpenses = showExtractModal
+    ? monthlyReport.transactions.filter(isExpenseTransaction).sort((a, b) => b.amount - a.amount)
+    : []
+  const statementIncome = showExtractModal ? monthlyReport.transactions.filter(isIncomeTransaction) : []
+  const statementText = (tr, en) => language === 'en' ? en : tr
+  const statementKinds = {
+    installment: { label: statementText('Taksit', 'Installments'), Icon: CreditCard, color: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' },
+    subscription: { label: statementText('Abonelik', 'Subscriptions'), Icon: Repeat, color: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' },
+    fixed: { label: statementText('Sabit ödeme', 'Fixed payments'), Icon: Receipt, color: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' },
+  }
+  const renderStatementTransaction = (transaction, kind, hiddenOnScreen = false) => {
+    const account = reportAccounts.find(item => item.id === transaction.accountId)
+    const owner = extractFilterUser === null ? activeUsers.find(item => item.id === account?.userId) : null
+    const description = getDisplayDescription(transaction.description)
+    const sequence = kind === 'installment' ? description.match(installmentSuffix) : null
+    const title = sequence ? description.replace(installmentSuffix, '') : description
+    const { Icon, color } = statementKinds[kind] || (kind === 'cash' || isIncomeTransaction(transaction)
+      ? { Icon: Wallet, color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' }
+      : { Icon: ShoppingBag, color: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200' })
+    const tag = sequence
+      ? `${sequence[1]}/${sequence[2]} ${statementText('taksit', 'installment')}`
+      : statementKinds[kind]?.label || getRecurringTransactionLabel(transaction.type)
+    const metadata = [owner?.name, account?.name, tag, dateLabel(transaction.date, { day: 'numeric', month: 'short' })].filter(Boolean)
+
+    return (
+      <div key={transaction.id} className={`print-transaction ${hiddenOnScreen ? 'hidden print:grid' : 'grid'} grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2 border-b border-indigo-100 px-2.5 py-3 last:border-b-0 dark:border-slate-700 sm:gap-3 sm:px-4`}>
+        <span className={`flex size-9 items-center justify-center rounded-xl sm:size-10 ${color}`}><Icon size={18} aria-hidden="true" /></span>
+        <div className="min-w-0">
+          <p className="break-words text-sm font-extrabold text-slate-950 dark:text-white">{title || statementText('İşlem', 'Transaction')}</p>
+          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{metadata.join(' · ')}</p>
+          {sequence && (
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+              {statementText('Alışveriş toplamı', 'Purchase total')} {money(transaction.amount * Number(sequence[2]))}
+            </p>
+          )}
+        </div>
+        <p className={`max-w-[30vw] break-words text-right text-sm font-black tabular-nums sm:max-w-40 sm:text-base ${getTransactionAmountClass(transaction)}`}>
+          {formatTransactionAmount(transaction)}
+        </p>
+      </div>
+    )
   }
   const extractMonthOptions = getExtractMonthOptions()
 
@@ -3657,6 +3687,7 @@ function App() {
                             setExtractFilterUser(selectedMonthDetail.selectedUserId)
                             setSelectedMonthDetail(null)
                             setCurrentView('economy')
+                            setStatementExpenseFilter('all')
                             setShowExtractModal(true)
                           }}>{language === 'en' ? 'Edit in statement' : 'Ekstre’den düzenle'}</button> :
                           <div className="flex items-center gap-1">
@@ -4259,7 +4290,7 @@ function App() {
                         case 'paymentCalendar': setCurrentView('paymentCalendar'); break;
                         case 'cards': setShowCardsModal(true); break;
                         case 'reset': handleResetAllData(); break;
-                        case 'extract': setExtractFilterUser(null); setExtractMonth(currentMonth); setShowExtractModal(true); break;
+                        case 'extract': setStatementExpenseFilter('all'); setExtractFilterUser(null); setExtractMonth(currentMonth); setShowExtractModal(true); break;
                         case 'portfolio': handleOpenPortfolio(); break;
                         case 'feedback': setShowFeedbackModal(true); break;
                         case 'settings': setShowSettingsModal(true); break;
@@ -5132,12 +5163,10 @@ function App() {
       {
         showExtractModal && (
           <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center pointer-events-none">
-            <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-md pointer-events-auto transition-opacity" onClick={() => setShowExtractModal(false)}></div>
-            <div id="print-area" role="dialog" aria-modal="true" aria-labelledby="statement-title" className="statement-sheet bg-slate-50 dark:bg-slate-900 w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl relative z-10 shadow-2xl overflow-y-auto custom-scrollbar pointer-events-auto">
-              <div className="w-10 h-1 bg-gray-300 rounded-full mx-auto mb-3 sm:hidden no-print"></div>
-
+            <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-md pointer-events-auto transition-opacity print:hidden" onClick={() => setShowExtractModal(false)}></div>
+            <div id="print-area" role="dialog" aria-modal="true" aria-labelledby="statement-title" className="statement-sheet bg-[#f0f2fb] dark:bg-slate-950 w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl relative z-10 shadow-2xl overflow-y-auto custom-scrollbar pointer-events-auto">
               {/* Print Only Header */}
-              <div className="print-header hidden mb-10 border-b-2 border-indigo-900 pb-6">
+              <div className="print-header hidden print:block mb-10 border-b-2 border-indigo-900 pb-6">
                 <div className="flex justify-between items-center">
                   <div>
                     <h1 className="text-3xl font-black text-indigo-900">AIEkonomi</h1>
@@ -5150,154 +5179,61 @@ function App() {
                 </div>
               </div>
 
-              <div className="statement-toolbar flex justify-between items-center gap-2 mb-4 border-b border-slate-200 dark:border-slate-700 no-print">
-                <div>
-                  <h3 id="statement-title" className="text-2xl font-black text-gray-800 dark:text-white tracking-tight transition-colors">{language === 'en' ? 'Statement' : 'Ekstre'}</h3>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleShareWhatsApp}
-                    className="w-10 h-10 rounded-full bg-green-50 dark:bg-green-900/30 flex items-center justify-center text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/50 transition-colors"
-                    title="WhatsApp ile Paylaş"
-                  >
-                    <Share2 size={18} />
-                  </button>
-                  <button
-                    onClick={() => window.print()}
-                    className="w-10 h-10 rounded-full bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
-                    title="Yazdır"
-                  >
-                    <Printer size={18} />
-                  </button>
-                  <button aria-label={language === 'en' ? 'Close' : 'Kapat'} onClick={() => setShowExtractModal(false)} className="w-10 h-10 rounded-full bg-gray-50 dark:bg-slate-800 flex items-center justify-center text-gray-400 font-bold text-xl hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors">✕</button>
-                </div>
-              </div>
-
-              <div className="bg-gray-100/50 dark:bg-slate-800/50 p-4 rounded-2xl mb-4 backdrop-blur-md transition-colors no-print">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2">
-                  {language === 'en' ? 'Statement Period' : 'Ekstre Dönemi'}
-                </label>
-                <select
-                  value={extractMonth}
-                  onChange={(event) => setExtractMonth(event.target.value)}
-                  className="w-full bg-white dark:bg-slate-900 text-gray-800 dark:text-white rounded-xl px-4 py-3 text-sm font-black outline-none border border-gray-100 dark:border-slate-700"
-                >
-                  {extractMonthOptions.map(monthKey => (
-                    <option key={monthKey} value={monthKey}>
-                      {dateLabel(monthKey + '-01', { month: 'long', year: 'numeric' })}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Filter by User */}
-              <div className="bg-gray-100/50 dark:bg-slate-800/50 p-1.5 rounded-2xl statement-filters mb-5 backdrop-blur-md transition-colors no-print">
-                <button
-                  onClick={() => setExtractFilterUser(null)}
-                  className={`flex-1 py-3 px-4 rounded-xl text-xs font-bold transition-all duration-300 ${extractFilterUser === null ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
-                >
-                  <div className="flex flex-col items-center">
-                    <span>Tümü</span>
-                    <span className={`text-[10px] mt-0.5 ${extractFilterUser === null ? 'text-indigo-500' : 'text-gray-400'}`}>
-                      {money(
-                        activeTransactions
-                          .filter(t => t.status === 1 && t.date.startsWith(extractMonth))
-                          .filter(isExpenseTransaction)
-                          .reduce((acc, curr) => acc + curr.amount, 0)
-                      )}
-                    </span>
-                  </div>
-                </button>
-                {activeUsers.map(u => {
-                  const userAccs = reportAccounts.filter(a => a.userId === u.id).map(a => a.id);
-                  const userTotal = activeTransactions
-                    .filter(t => t.status === 1 && t.date.startsWith(extractMonth) && userAccs.includes(t.accountId))
-                    .filter(isExpenseTransaction)
-                    .reduce((acc, curr) => acc + curr.amount, 0);
-
-                  return (
-                    <button
-                      key={u.id}
-                      onClick={() => setExtractFilterUser(u.id)}
-                      className={`flex-1 py-3 px-4 rounded-xl text-xs font-bold transition-all duration-300 ${extractFilterUser === u.id ? 'bg-white dark:bg-slate-700 shadow-sm text-indigo-600 dark:text-indigo-400' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
-                    >
-                      <div className="flex flex-col items-center">
-                        <span>{u.name}</span>
-                        <span className={`text-[10px] mt-0.5 ${extractFilterUser === u.id ? 'text-indigo-500' : 'text-gray-400'}`}>
-                          {money(userTotal, { compact: true })}
-                        </span>
-                      </div>
+              <div className="statement-toolbar no-print print:hidden flex items-center justify-between gap-2">
+                <h3 id="statement-title" className="text-3xl font-black tracking-tight text-slate-950 dark:text-white">
+                  {statementText('Ekstre', 'Statement')}
+                </h3>
+                <div className="flex gap-1.5 text-indigo-950 dark:text-indigo-100">
+                  {[
+                    { Icon: Share2, label: statementText('WhatsApp ile Paylaş', 'Share via WhatsApp'), action: handleShareWhatsApp },
+                    { Icon: Printer, label: statementText('Yazdır', 'Print'), action: () => window.print() },
+                    { Icon: X, label: statementText('Kapat', 'Close'), action: () => setShowExtractModal(false) },
+                  ].map(({ Icon, label, action }) => (
+                    <button key={label} type="button" onClick={action} aria-label={label} title={label}
+                      className="flex size-10 items-center justify-center rounded-xl border border-indigo-200 hover:bg-indigo-100 dark:border-slate-700 dark:hover:bg-slate-800">
+                      <Icon size={18} aria-hidden="true" />
                     </button>
-                  )
-                })}
+                  ))}
+                </div>
               </div>
 
               <div className="space-y-3">
-                <details className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-                  <summary className="cursor-pointer font-bold text-gray-800 dark:text-white">
-                    {language === 'en' ? 'One-off expenses' : 'Tek seferlik harcamalar'}
-                    <span className="float-right text-indigo-600 dark:text-indigo-400">{money(oneOffTotal)}</span>
-                    <small className="block font-normal text-gray-500 dark:text-gray-400">
-                      {oneOffExpenses.length} {language === 'en' ? 'transactions' : 'işlem'}
-                    </small>
-                  </summary>
-                  {oneOffExpenses.length === 0 && <p className="mt-3 text-sm">{language === 'en' ? 'No one-off expenses this month.' : 'Bu ay tek seferlik harcama yok.'}</p>}
-                  {oneOffExpenses.map(item => (
-                    <div key={item.id} className="flex items-center justify-between gap-3 border-t border-gray-100 py-2 text-sm dark:border-slate-700 dark:text-gray-200">
-                      <div>{getDisplayDescription(item.description) || (language === 'en' ? 'Expense' : 'Harcama')}
-                        <small className="block text-gray-500">{dateLabel(item.date, { day: 'numeric', month: 'long' })}{renderStatementOwner(item.accountId)}</small>
-                      </div>
-                      <strong>{money(item.amount)}</strong>
-                    </div>
+                <label className="relative block no-print print:hidden">
+                  <span className="sr-only">{statementText('Ekstre dönemi', 'Statement period')}</span>
+                  <Calendar size={19} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-indigo-800 dark:text-indigo-300" />
+                  <select value={extractMonth}
+                    onChange={event => { setExtractMonth(event.target.value); setStatementExpenseFilter('all') }}
+                    className="w-full appearance-none rounded-2xl border border-indigo-100 bg-white py-3 ps-10 pe-9 text-base font-bold capitalize text-slate-950 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+                    {extractMonthOptions.map(monthKey => (
+                      <option key={monthKey} value={monthKey}>{dateLabel(monthKey + '-01', { month: 'long', year: 'numeric' })}</option>
+                    ))}
+                  </select>
+                  <ChevronDown size={17} aria-hidden="true" className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-indigo-800 dark:text-indigo-300" />
+                </label>
+
+                <div className="statement-filters no-print print:hidden rounded-2xl border border-indigo-100 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
+                  {[{ id: null, name: t.all }, ...activeUsers].map(person => (
+                    <button key={person.id ?? 'all'} type="button" aria-pressed={extractFilterUser === person.id}
+                      onClick={() => { setExtractFilterUser(person.id); setStatementExpenseFilter('all') }}
+                      className={`min-w-0 rounded-xl px-2 py-2.5 text-sm font-bold ${extractFilterUser === person.id
+                        ? 'bg-indigo-800 text-white' : 'text-slate-800 hover:bg-indigo-50 dark:text-slate-200 dark:hover:bg-slate-800'}`}>
+                      {person.name}
+                    </button>
                   ))}
-                </details>
-                <details className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-                  <summary className="cursor-pointer font-bold text-gray-800 dark:text-white">
-                    {language === 'en' ? 'Installments this month' : 'Bu ayın taksitleri'}
-                    <span className="float-right text-indigo-600 dark:text-indigo-400">{money(installmentTotal)}</span>
-                  </summary>
-                  {monthInstallments.length === 0 && <p className="mt-3 text-sm text-gray-500">{language === 'en' ? 'No installments this month.' : 'Bu aya ait alışveriş taksiti yok.'}</p>}
-                  {monthInstallments.map(item => {
-                    const description = getDisplayDescription(item.description)
-                    const sequence = description.match(installmentSuffix)
-                    return (
-                      <div key={item.id} className="mt-2 border-t border-gray-100 pt-2 text-sm dark:border-slate-700 dark:text-gray-200">
-                        <div className="flex justify-between gap-3">
-                          <span>{description.replace(installmentSuffix, '') || (language === 'en' ? 'Purchase' : 'Alışveriş')}{renderStatementOwner(item.accountId)}</span>
-                          <strong>{money(item.amount)}</strong>
-                        </div>
-                        {sequence && <small className="block text-gray-500 dark:text-gray-400">
-                          {sequence[1]}/{sequence[2]} {language === 'en' ? 'installment' : 'taksit'} · {language === 'en' ? 'Purchase total' : 'Alışveriş toplamı'} {money(item.amount * Number(sequence[2]))}
-                        </small>}
-                      </div>
-                    )
-                  })}
-                </details>
-                <div className="bg-white dark:bg-slate-800 rounded-2xl p-3 sm:p-5 border border-gray-100 dark:border-slate-700 shadow-sm mb-5">
-                  <div className="flex items-start justify-between gap-3 mb-5">
-                  <div>
-                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">Aylık Rapor</p>
-                    <h4 className="text-lg font-black text-gray-800 dark:text-white capitalize">
-                      {dateLabel(extractMonth + '-01', { month: 'long', year: 'numeric' })}
-                    </h4>
-                  </div>
-                  <span className={`px-3 py-1.5 rounded-2xl text-[10px] font-black ${monthlyReport.net >= 0 ? 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300' : 'bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-300'}`}>
-                    {monthlyReport.net >= 0 ? 'Artı' : 'Açık'}
-                  </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1.5 sm:gap-2 mb-5">
-                  <div className="bg-green-50 dark:bg-green-900/20 rounded-xl p-2 sm:p-3 border border-green-100 dark:border-green-900/30">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-green-500 mb-1">Gelir</p>
-                    <p className="text-sm font-black text-green-700 dark:text-green-300">{money(monthlyReport.income, { compact: true })}</p>
-                  </div>
-                  <div className="bg-red-50 dark:bg-red-900/20 rounded-xl p-2 sm:p-3 border border-red-100 dark:border-red-900/30">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-red-400 mb-1">Gider</p>
-                    <p className="text-sm font-black text-red-600 dark:text-red-300">{money(monthlyReport.expenses, { compact: true })}</p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-900 rounded-xl p-2 sm:p-3 border border-slate-100 dark:border-slate-700">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-gray-400 mb-1">Net</p>
-                    <p className={`text-sm font-black ${monthlyReport.net >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}>{money(monthlyReport.net, { compact: true })}</p>
+                <div className="rounded-2xl bg-gradient-to-br from-indigo-800 to-indigo-950 p-4 text-white shadow-sm print:border print:border-slate-300 print:bg-none print:text-slate-950 sm:p-5">
+                  <p className="text-sm font-semibold text-indigo-100 print:text-slate-700">{statementText('Net bakiye', 'Net balance')}</p>
+                  <p className="mt-1 break-words text-3xl font-black tracking-tight tabular-nums sm:text-4xl">{money(monthlyReport.net)}</p>
+                  <div className="mt-4 grid grid-cols-2 divide-x divide-white/30 border-t border-white/30 pt-3 print:divide-slate-300 print:border-slate-300">
+                    <div className="min-w-0 pe-2">
+                      <p className="text-sm text-indigo-100 print:text-slate-700">{statementText('Gelir', 'Income')}</p>
+                      <p className="break-words text-base font-black tabular-nums sm:text-xl">{money(monthlyReport.income)}</p>
+                    </div>
+                    <div className="min-w-0 ps-3">
+                      <p className="text-sm text-indigo-100 print:text-slate-700">{statementText('Gider', 'Expenses')}</p>
+                      <p className="break-words text-base font-black tabular-nums sm:text-xl">{money(monthlyReport.expenses)}</p>
+                    </div>
                   </div>
                 </div>
 
@@ -5311,103 +5247,64 @@ function App() {
                     }}
                     money={money} onSave={saveCash} english={language === 'en'} />
                 )}
-                <div className="space-y-4">
-                  {monthlyReport.userBreakdown.length > 0 && (
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">Kişi Dağılımı</p>
-                        <p className="text-[10px] font-bold text-gray-400">{money(monthlyReport.recurringExpenses, { maximumFractionDigits: 0 })} planlı</p>
-                      </div>
-                      <div className="space-y-2">
-                        {monthlyReport.userBreakdown.map(item => {
-                          const width = Math.min((item.total / Math.max(monthlyReport.expenses, 1)) * 100, 100)
-                          return (
-                            <div key={item.user.id} className="space-y-1">
-                              <div className="flex justify-between text-xs font-bold">
-                                <span className="text-gray-600 dark:text-gray-300">{item.user.name}</span>
-                                <span className="text-gray-400">{money(item.total, { maximumFractionDigits: 0 })}</span>
-                              </div>
-                              <div className="h-2 bg-gray-100 dark:bg-slate-900 rounded-full overflow-hidden">
-                                <div className="h-full rounded-full bg-indigo-500" style={{ width: `${width}%` }}></div>
-                              </div>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )}
 
-                  {monthlyReport.topTransactions.length > 0 && (
-                    <div>
-                      <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2">En Büyük İşlemler</p>
-                      <div className="space-y-2">
-                        {monthlyReport.topTransactions.map(item => {
-                          return (
-                            <div key={`top-${item.id}`} className="flex items-center justify-between gap-3 text-xs">
-                              <span className="font-bold text-gray-600 dark:text-gray-300 truncate">{getDisplayDescription(item.description) || 'İşlem'}{renderStatementOwner(item.accountId)}</span>
-                              <span className="font-black text-red-500 dark:text-red-400 shrink-0">{money(item.amount, { maximumFractionDigits: 0 })}</span>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
+                <section aria-labelledby="statement-expenses-title" className="space-y-2.5">
+                  <h4 id="statement-expenses-title" className="text-xl font-black text-slate-950 dark:text-white">
+                    {statementText('Harcamalar', 'Expenses')}
+                  </h4>
+                  <div className="no-print print:hidden flex flex-wrap gap-1.5">
+                    {[['all', t.all], ...Object.entries(statementKinds).map(([key, { label }]) => [key, label])].map(([key, label]) => (
+                      <button key={key} type="button" aria-pressed={statementExpenseFilter === key}
+                        onClick={() => setStatementExpenseFilter(key)}
+                        className={`rounded-full border px-2.5 py-1.5 text-xs font-bold sm:px-3 sm:text-sm ${
+                          statementExpenseFilter === key ? 'border-indigo-800 bg-indigo-800 text-white'
+                            : 'border-indigo-200 text-indigo-950 hover:bg-indigo-100 dark:border-slate-700 dark:text-indigo-100 dark:hover:bg-slate-800'
+                        }`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="overflow-hidden rounded-2xl border border-indigo-100 bg-white dark:border-slate-700 dark:bg-slate-900">
+                    {statementExpenses.map(transaction => {
+                      const kind = getStatementExpenseKind(transaction)
+                      return renderStatementTransaction(transaction, kind, statementExpenseFilter !== 'all' && statementExpenseFilter !== kind)
+                    })}
+                    {!statementExpenses.some(transaction => statementExpenseFilter === 'all' || getStatementExpenseKind(transaction) === statementExpenseFilter) && (
+                      <p className="no-print print:hidden p-4 text-center text-sm text-slate-600 dark:text-slate-300">
+                        {statementText('Bu filtrede harcama yok.', 'No expenses match this filter.')}
+                      </p>
+                    )}
+                  </div>
+                </section>
 
-                {/* Transactions List */}
-                <div className="space-y-3">
-                {monthlyReport.transactions.map(t => {
-                    const account = reportAccounts.find(a => a.id === t.accountId)
-                    const user = activeUsers.find(u => u.id === account?.userId)
-                    return (
-                      <div key={t.id} className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-gray-100 dark:border-slate-700 print-transaction">
-                        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 items-start mb-2">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="font-bold text-gray-800 dark:text-white text-sm">{getDisplayDescription(t.description) || 'İşlem'}</p>
-                              {getRecurringTransactionLabel(t.type) && (
-                                <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 text-[9px] font-black uppercase tracking-wide border border-indigo-100 dark:border-indigo-800/50">{getRecurringTransactionLabel(t.type)}</span>
-                              )}
-                            </div>
-                            <p className="text-xs text-gray-400">{account?.name} • {user?.name}</p>
-                          </div>
-                          <p className={`max-w-[8.5rem] text-right tabular-nums font-bold text-base ${getTransactionAmountClass(t)}`}>
-                            {formatTransactionAmount(t)}
-                          </p>
+                {statementIncome.length > 0 && (
+                  <section className="space-y-2">
+                    <h4 className="text-lg font-black text-slate-950 dark:text-white">{statementText('Gelirler', 'Income')}</h4>
+                    <div className="overflow-hidden rounded-2xl border border-indigo-100 bg-white dark:border-slate-700 dark:bg-slate-900">
+                      {statementIncome.map(transaction => renderStatementTransaction(transaction, 'income'))}
+                    </div>
+                  </section>
+                )}
+
+                {monthlyReport.userBreakdown.length > 0 && (
+                  <details className="rounded-2xl border border-indigo-100 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+                    <summary className="cursor-pointer text-sm font-bold text-slate-950 dark:text-white">{statementText('Kişi dağılımı', 'By person')}</summary>
+                    <div className="mt-2 space-y-2 text-sm text-slate-700 dark:text-slate-200">
+                      {monthlyReport.userBreakdown.map(({ user, total }) => (
+                        <div key={user.id} className="flex justify-between gap-2">
+                          <span>{user.name}</span><strong className="tabular-nums">{money(total)}</strong>
                         </div>
-                        <p className="text-xs text-gray-400">{dateLabel(t.date, { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                      ))}
+                      <div className="flex justify-between gap-2 border-t border-indigo-100 pt-2 dark:border-slate-700">
+                        <span>{statementText('Planlı gider', 'Scheduled expenses')}</span>
+                        <strong className="tabular-nums">{money(monthlyReport.recurringExpenses)}</strong>
                       </div>
-                    )
-                  })}
-                {monthlyReport.transactions.length === 0 && (
-                    <div className="text-center py-20 text-gray-400">
-                      <div className="text-6xl mb-4 opacity-50">📄</div>
-                      <p className="font-bold">Henüz işlem yok</p>
-                      <p className="text-sm mt-1">Yeni işlem eklemek için + butonunu kullanın</p>
                     </div>
-                  )}
+                  </details>
+                )}
 
-                {activeTransactions.filter(t => {
-                  const matchesUser = extractFilterUser === null || reportAccounts.find(a => a.id === t.accountId)?.userId === extractFilterUser;
-                  const isMevcutAy = t.date.startsWith(extractMonth);
-                  const isStatus1 = t.status === 1;
-                  return matchesUser && isMevcutAy && isStatus1 && isExpenseTransaction(t);
-                }).length > 0 && (
-                    <div className="print-total hidden mt-6 pt-6 border-t font-black text-xl text-indigo-900 text-right">
-                      TOPLAM: {money(
-                        activeTransactions
-                          .filter(t => {
-                            const matchesUser = extractFilterUser === null || reportAccounts.find(a => a.id === t.accountId)?.userId === extractFilterUser;
-                            const isMevcutAy = t.date.startsWith(extractMonth);
-                            const isStatus1 = t.status === 1;
-                            return matchesUser && isMevcutAy && isStatus1 && isExpenseTransaction(t);
-                          })
-                          .filter(isExpenseTransaction)
-                          .reduce((acc, curr) => acc + curr.amount, 0)
-                      )}
-                    </div>
-                  )}
+                <div className="print-total hidden print:block text-right font-black text-indigo-900">
+                  {statementText('Toplam gider', 'Total expenses')} {money(monthlyReport.expenses)}
                 </div>
               </div>
             </div>
