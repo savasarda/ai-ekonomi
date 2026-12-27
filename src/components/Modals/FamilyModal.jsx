@@ -35,7 +35,7 @@ export default function FamilyModal({
     return (
         <div className="absolute inset-0 z-[120] flex items-end sm:items-center justify-center pointer-events-none">
             <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-md pointer-events-auto transition-opacity" onClick={onClose}></div>
-            <div className="bg-[#F8FAFC] dark:bg-slate-900 w-full sm:w-[480px] rounded-t-[40px] sm:rounded-[40px] p-0 relative z-10 animate-slide-up shadow-3xl flex flex-col pointer-events-auto border border-white/50 dark:border-slate-800/50 transition-colors overflow-hidden">
+            <div className="bg-app-surface w-full sm:w-[480px] rounded-t-[40px] sm:rounded-[40px] p-0 relative z-10 animate-slide-up shadow-3xl flex flex-col pointer-events-auto border border-white/50 dark:border-slate-800/50 transition-colors overflow-hidden">
                 <div className="p-8 pb-4">
                     <div className="flex justify-between items-center mb-6">
                         <div className="flex items-center gap-3">

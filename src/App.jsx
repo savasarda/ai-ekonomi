@@ -2654,7 +2654,7 @@ function App() {
   // Auth & Loading Gates
   if (authLoading) {
     return (
-      <div className="min-h-[100dvh] overflow-hidden flex items-center justify-center bg-[#F2F4F8] dark:bg-[#111827] px-6 text-slate-900 dark:text-white">
+      <div className="min-h-[100dvh] overflow-hidden flex items-center justify-center bg-app-canvas px-6 text-slate-900 dark:text-white">
         <div className="relative flex flex-col items-center justify-center text-center animate-fade-in">
           <div className="absolute -top-24 left-1/2 h-44 w-44 -translate-x-1/2 rounded-full bg-emerald-300/25 blur-3xl dark:bg-emerald-400/15"></div>
           <div className="absolute top-12 -left-20 h-32 w-32 rounded-full bg-amber-300/25 blur-3xl dark:bg-amber-300/10"></div>
@@ -3195,8 +3195,8 @@ function App() {
     )
 
     return (
-      <div className="fixed inset-0 bg-[#F2F4F8] dark:bg-slate-950 z-[100] flex flex-col animate-in slide-in-from-right duration-300">
-        <header className="px-6 md:px-8 pt-[calc(1rem+var(--safe-area-inset-top))] pb-4 flex items-center gap-4 bg-[#F2F4F8] dark:bg-slate-950 border-b border-gray-100 dark:border-slate-800 sticky top-0 z-20 transition-colors">
+      <div className="fixed inset-0 bg-app-canvas z-[100] flex flex-col animate-in slide-in-from-right duration-300">
+        <header className="px-6 md:px-8 pt-[calc(1rem+var(--safe-area-inset-top))] pb-4 flex items-center gap-4 bg-app-canvas border-b border-gray-100 dark:border-slate-800 sticky top-0 z-20 transition-colors">
           <button
             onClick={() => setCurrentView('economy')}
             className="w-10 h-10 bg-white dark:bg-slate-800 shadow-sm rounded-xl flex items-center justify-center border border-gray-100 dark:border-slate-700 text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all active:scale-95"
@@ -4116,14 +4116,14 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F2F4F8] dark:bg-slate-950 transition-colors duration-300 flex items-center justify-center p-0 sm:p-8 font-sans relative overflow-hidden">
+    <div className="min-h-screen bg-app-canvas transition-colors duration-300 flex items-center justify-center p-0 sm:p-8 font-sans relative overflow-hidden">
       {/* Background Blobs - Wrapped in a constrained container to prevent horizontal scroll */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-purple-300/30 dark:bg-purple-900/20 rounded-full blur-[100px] animate-fade-in"></div>
-        <div className="absolute bottom-[-10%] right-[-10%] w-[500px] h-[500px] bg-indigo-300/30 dark:bg-indigo-900/20 rounded-full blur-[100px] animate-fade-in delay-100"></div>
+        <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-app-highlight/60 rounded-full blur-[100px] animate-fade-in"></div>
+        <div className="absolute bottom-[-10%] right-[-10%] w-[500px] h-[500px] bg-app-highlight/70 rounded-full blur-[100px] animate-fade-in delay-100"></div>
       </div>
 
-      <div className="w-full max-w-[480px] md:max-w-[760px] bg-[#F8FAFC] dark:bg-slate-900 h-screen md:h-[92vh] md:max-h-[1000px] md:rounded-[40px] shadow-2xl overflow-hidden relative flex flex-col md:border-[8px] md:border-white dark:md:border-slate-800 ring-1 ring-black/5 z-10 transition-colors duration-300">
+      <div className="w-full max-w-[480px] md:max-w-[760px] bg-app-surface h-screen md:h-[92vh] md:max-h-[1000px] md:rounded-[40px] shadow-2xl overflow-hidden relative flex flex-col md:border-[8px] md:border-white dark:md:border-slate-800 ring-1 ring-black/5 z-10 transition-colors duration-300">
 
         {/* Pull to Refresh Indicator */}
         <div
@@ -4158,7 +4158,7 @@ function App() {
           }}
         >
 
-          <header className="px-3 sm:px-6 md:px-8 pt-[calc(1rem+var(--safe-area-inset-top))] pb-3 sticky top-0 z-20 bg-[#F2F4F8]/80 dark:bg-slate-900/80 backdrop-blur-md transition-colors duration-300">
+          <header className="px-3 sm:px-6 md:px-8 pt-[calc(1rem+var(--safe-area-inset-top))] pb-3 sticky top-0 z-20 bg-app-canvas/80 backdrop-blur-md transition-colors duration-300">
             {/* Header: Status Indicators & Days Left */}
             <div className="flex items-center justify-between gap-1.5 sm:gap-2">
 
@@ -5222,17 +5222,17 @@ function App() {
                   ))}
                 </div>
 
-                <div className="rounded-2xl bg-gradient-to-br from-indigo-800 to-indigo-950 p-4 text-white shadow-sm print:border print:border-slate-300 print:bg-none print:text-slate-950 sm:p-5">
-                  <p className="text-sm font-semibold text-indigo-100 print:text-slate-700">{statementText('Net bakiye', 'Net balance')}</p>
+                <div className="rounded-2xl bg-app-highlight p-4 text-app-ink shadow-sm print:border print:border-slate-300 print:bg-white print:text-slate-950 sm:p-5">
+                  <p className="text-sm font-semibold print:text-slate-700">{statementText('Net bakiye', 'Net balance')}</p>
                   <p className="mt-1 break-words text-3xl font-black tracking-tight tabular-nums sm:text-4xl">{money(monthlyReport.net)}</p>
-                  <div className="mt-4 grid grid-cols-2 divide-x divide-white/30 border-t border-white/30 pt-3 print:divide-slate-300 print:border-slate-300">
+                  <div className="mt-4 grid grid-cols-2 divide-x divide-app-line border-t border-app-line pt-3 print:divide-slate-300 print:border-slate-300">
                     <div className="min-w-0 pe-2">
-                      <p className="text-sm text-indigo-100 print:text-slate-700">{statementText('Gelir', 'Income')}</p>
-                      <p className="break-words text-base font-black tabular-nums sm:text-xl">{money(monthlyReport.income)}</p>
+                      <p className="text-sm print:text-slate-700">{statementText('Gelir', 'Income')}</p>
+                      <p className="break-words text-base font-black tabular-nums text-app-income print:text-slate-950 sm:text-xl">{money(monthlyReport.income)}</p>
                     </div>
                     <div className="min-w-0 ps-3">
-                      <p className="text-sm text-indigo-100 print:text-slate-700">{statementText('Gider', 'Expenses')}</p>
-                      <p className="break-words text-base font-black tabular-nums sm:text-xl">{money(monthlyReport.expenses)}</p>
+                      <p className="text-sm print:text-slate-700">{statementText('Gider', 'Expenses')}</p>
+                      <p className="break-words text-base font-black tabular-nums text-app-expense print:text-slate-950 sm:text-xl">{money(monthlyReport.expenses)}</p>
                     </div>
                   </div>
                 </div>
