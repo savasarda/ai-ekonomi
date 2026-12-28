@@ -4,9 +4,12 @@ import { paymentCalendarTranslations } from '../i18n'
 import { getPaymentLogo } from '../lib/paymentLogos'
 import './PaymentCalendar.css'
 
+/* global __PAYMENT_LOGOS__ */
+const logoSources = __PAYMENT_LOGOS__
+
 function PaymentLogo({ src, count = 1 }) {
   const size = count > 2 ? 'size-3' : count > 1 ? 'size-4' : 'size-6'
-  return src && <img src={src} alt="" className={`${size} shrink-0 rounded-sm object-contain`} />
+  return src && <img src={logoSources[src] ?? src} decoding="sync" alt="" className={`${size} shrink-0 rounded-sm object-contain`} />
 }
 
 export default function PaymentCalendar({ today, getMonthPayments, upcoming, plans, accounts, language, money, canManage, onBack, onManage, onAdd, onEdit, onDeactivate }) {

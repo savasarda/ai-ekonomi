@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Sparkles, X, Send, FileCheck2, MessagesSquare } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 import { cents, money, mutations, reconcile, report, remainingDifference } from '../lib/finance'
-import { readStatementPdf } from '../lib/bonusStatement'
 
 const labels = {
   installmentDiff:'Taksit tutarı farklı · incele',
@@ -133,6 +132,7 @@ export default function FinanceAssistant({family,accounts,users,categoryOf,categ
     setPreview(null)
     setNotice('')
     setSelected([])
+    const { readStatementPdf } = await import('../lib/bonusStatement')
     const localRows = await readStatementPdf(file)
     const rows = localRows || (await ask({...await readFile(file),period:start+'/'+end})).rows
     if (!rows?.length) throw Error('Ekstrede işlem bulunamadı.')

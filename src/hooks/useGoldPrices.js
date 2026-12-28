@@ -1,23 +1,25 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 
-export function useGoldPrices() {
+export function useGoldPrices(active = true) {
     const [goldPrices, setGoldPrices] = useState(null)
     const [goldFetchError, setGoldFetchError] = useState(false)
     const [lastUpdateTime, setLastUpdateTime] = useState(null)
 
-    const fetchGoldPrices = async () => {
+    const pending = useRef(false)
+    const lastSuccess = useRef(0)
+    const fetchGoldPrices = useCallback(async () => {
+        if (pending.current) return
+        pending.current = true
         setGoldFetchError(false)
         try {
             // Using Netlify Redirect Proxy (/api/truncgil/today.json -> finans.truncgil.com/today.json)
             const [resGold, resEth] = await Promise.all([
-                fetch(`/api/truncgil/today.json?_=${new Date().getTime()}`).catch(e => null),
-                fetch('https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=try').catch(e => null)
+                fetch(`/api/truncgil/today.json?_=${new Date().getTime()}`).catch(() => null),
+                fetch('https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=try').catch(() => null)
             ])
 
             if (resGold && resGold.ok) {
                 const data = await resGold.json();
-                const updateDate = data.Update_Date || new Date();
-
 
                 // Merge Ethereum
                 if (resEth && resEth.ok) {
@@ -35,6 +37,7 @@ export function useGoldPrices() {
                     } catch (e) { console.warn(e) }
                 }
 
+                lastSuccess.current = Date.now()
                 setGoldPrices(data)
                 setLastUpdateTime(new Date()) // User requested local system time
                 return
@@ -44,27 +47,29 @@ export function useGoldPrices() {
             console.warn("Live price fetch failed.", e)
             setGoldFetchError(true)
             setGoldPrices(null)
+        } finally {
+            pending.current = false
         }
-    }
+    }, [])
+
+    // Warm prices once, then refresh only while the portfolio is visible.
+    useEffect(() => {
+        if (document.visibilityState === 'visible') fetchGoldPrices()
+    }, [fetchGoldPrices])
 
     useEffect(() => {
-        fetchGoldPrices(); // Fetch immediately
-
-        const interval = setInterval(fetchGoldPrices, 60000); // Update every 60s
-
-        const handleVisibilityChange = () => {
-            if (document.visibilityState === 'visible') {
-                fetchGoldPrices();
-            }
-        };
-
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-
+        if (!active) return
+        const refresh = () => {
+            if (document.visibilityState === 'visible') fetchGoldPrices()
+        }
+        if (Date.now() - lastSuccess.current >= 60000) refresh()
+        const interval = setInterval(refresh, 60000)
+        document.addEventListener('visibilitychange', refresh)
         return () => {
-            clearInterval(interval);
-            document.removeEventListener('visibilitychange', handleVisibilityChange);
-        };
-    }, [])
+            clearInterval(interval)
+            document.removeEventListener('visibilitychange', refresh)
+        }
+    }, [active, fetchGoldPrices])
 
     return { goldPrices, goldFetchError, fetchGoldPrices, lastUpdateTime }
 }

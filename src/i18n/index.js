@@ -552,20 +552,31 @@ export const translations = {
 
 export const getLocale = (language) => normalizeLanguage(language) === 'en' ? 'en-US' : 'tr-TR';
 
+const moneyFormatters = new Map();
+const dateFormatters = new Map();
+
 export const formatMoney = (value, { language = 'tr', currency = 'TRY', compact = false, maximumFractionDigits } = {}) => {
-  const amount = Number(value) || 0;
-  return new Intl.NumberFormat(getLocale(language), {
-    style: 'currency',
-    currency: normalizeCurrency(currency),
-    notation: compact ? 'compact' : 'standard',
-    maximumFractionDigits
-  }).format(amount);
+  const locale = getLocale(language);
+  const code = normalizeCurrency(currency);
+  const notation = compact ? 'compact' : 'standard';
+  const key = [locale, code, notation, maximumFractionDigits].join('|');
+  if (!moneyFormatters.has(key)) {
+    moneyFormatters.set(key, new Intl.NumberFormat(locale, {
+      style: 'currency', currency: code, notation, maximumFractionDigits
+    }));
+  }
+  return moneyFormatters.get(key).format(Number(value) || 0);
 };
 
 export const formatDate = (value, { language = 'tr', ...options } = {}) => {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(getLocale(language), options);
+  const locale = getLocale(language);
+  const key = locale + JSON.stringify(options);
+  if (!dateFormatters.has(key)) {
+    dateFormatters.set(key, new Intl.DateTimeFormat(locale, options));
+  }
+  return dateFormatters.get(key).format(date);
 };
 
 export const getCurrencySymbol = (currency = 'TRY') => {

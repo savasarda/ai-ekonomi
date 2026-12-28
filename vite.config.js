@@ -1,12 +1,21 @@
 import { defineConfig, loadEnv } from 'vite'
+import { readFileSync } from 'node:fs'
+import { paymentLogoPaths } from './src/lib/paymentLogos.js'
 import { analyze } from './netlify/functions/finance.mjs'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// https://vite.dev/config/
+// Keep the calendar independent of image requests on first paint.
+const paymentLogoSources = Object.fromEntries(paymentLogoPaths.map(path => {
+  const file = new URL('./public' + path, import.meta.url)
+  const mime = path.endsWith('.ico') ? 'image/x-icon' : 'image/png'
+  return [path, 'data:' + mime + ';base64,' + readFileSync(file, 'base64')]
+}))
+
 export default defineConfig({
   base: '/',
   define: {
+    __PAYMENT_LOGOS__: JSON.stringify(paymentLogoSources),
     'import.meta.env.VITE_DEPLOY_ID': JSON.stringify(process.env.DEPLOY_ID || '')
   },
   plugins: [

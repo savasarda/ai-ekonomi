@@ -1,12 +1,13 @@
+import { createFamilySync } from './lib/saveChanges'
 import PeriodOverview from './components/PeriodOverview'
-import { getMonthlyBudget, getReportAccountId, isIncomeTransaction } from '../supabase/functions/_shared/monthlyBudget.js'
 import StatementModal from './components/StatementModal'
+import { getMonthlyBudget, getReportAccountId, isIncomeTransaction } from '../supabase/functions/_shared/monthlyBudget.js'
 import InstallmentRefundModal from './components/Modals/InstallmentRefundModal'
 import InstallmentLadder from './components/InstallmentLadder'
 import { getInstallmentLadder } from './lib/installmentLadder'
 import { installmentPurchaseKey, installmentSuffix, isInstallmentPurchase, isRefund } from './lib/installmentRefund'
 import FinanceAssistant from './components/FinanceAssistant'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, lazy } from 'react'
 import { supabase } from './lib/supabaseClient'
 import { logger } from './lib/logger'
 import { toCamelCase, toSnakeCase } from './lib/dataTransformers'
@@ -19,15 +20,11 @@ import ReminderModal from './components/Modals/ReminderModal'
 import SettingsModal from './components/Modals/SettingsModal'
 
 import { moneyTips } from './data/moneyTips'
-import { requestNotificationPermission } from './lib/firebase'
 import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Menu, ChevronDown, ChevronUp, X, Settings, Eye, EyeOff, Home, History, Undo2, CalendarDays } from 'lucide-react'
 
 import WelcomeScreen from './components/WelcomeScreen'
-import NeedsList from './components/NeedsList'
-import EventsCalendar from './components/EventsCalendar'
 import PaymentCalendar from './components/PaymentCalendar'
 import { buildCalendarPayments } from './lib/paymentCalendar'
-import PortfolioView from './components/PortfolioView'
 
 // Auth Imports
 import { useAuth } from './contexts/AuthContext'
@@ -36,8 +33,22 @@ import FamilySetup from './components/Auth/FamilySetup'
 import FamilyModal from './components/Modals/FamilyModal'
 import { detectInitialLanguage, formatDate, formatMoney, getCurrencySymbol, normalizeCurrency, normalizeLanguage, paymentCalendarTranslations, translations } from './i18n'
 
+const NeedsList = lazy(() => import('./components/NeedsList'))
+const EventsCalendar = lazy(() => import('./components/EventsCalendar'))
+const PortfolioView = lazy(() => import('./components/PortfolioView'))
+const isExpenseTransaction = (transaction) => !isIncomeTransaction(transaction)
 const appCopy = translations.app
 const appVersion = packageJson.version
+const istanbulDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit'
+})
+
+function getIstanbulToday() {
+  const parts = istanbulDate.formatToParts(new Date())
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
+  return new Date(Number(values.year), Number(values.month) - 1, Number(values.day))
+}
+
 function App() {
   // DEBUG İÇİN EKLENDİ - SİLECEĞİZ
   window.supabase = supabase;
@@ -88,23 +99,18 @@ function App() {
   const [events, setEvents] = useState([])
 
   // Active Data Helpers (Soft Delete Logic: status !== 0)
-  const activeUsers = data.users 
-    ? data.users
-        .filter(u => u.status != 0)
-        .sort((a, b) => {
-          if (a.profileId === profile?.id) return -1;
-          if (b.profileId === profile?.id) return 1;
-          return 0;
-        })
-    : []
-  const activeAccounts = data.accounts ? data.accounts.filter(a => a.status != 0) : []
+  const activeUsers = useMemo(() => (data.users || [])
+    .filter(user => user.status != 0)
+    .sort((a, b) => Number(b.profileId === profile?.id) - Number(a.profileId === profile?.id)),
+    [data.users, profile?.id])
+  const activeAccounts = useMemo(() => (data.accounts || []).filter(account => account.status != 0), [data.accounts])
   // Only reports see virtual cash accounts. Stored entries have no card FK.
-  const reportAccounts = [...activeAccounts, ...activeUsers.map(user => ({
+  const reportAccounts = useMemo(() => [...activeAccounts, ...activeUsers.map(user => ({
     id: 'cash:' + user.id, userId: user.id, name: 'Nakit'
-  }))]
-  const activeTransactions = (data.transactions || []).filter(t => t.status != 0).map(t =>
+  }))], [activeAccounts, activeUsers])
+  const activeTransactions = useMemo(() => (data.transactions || []).filter(t => t.status != 0).map(t =>
     t.type === 'cash' ? { ...t, accountId: getReportAccountId(t) } : t
-  )
+  ), [data.transactions])
 
   // Authority Logic
   const isFamilyAdmin = profile?.id === profile?.families?.created_by;
@@ -150,12 +156,12 @@ function App() {
   const [newCardUser, setNewCardUser] = useState(activeUsers[0]?.id)
 
   const [newUser, setNewUser] = useState(activeUsers[0]?.id)
-  const [newAccount, setNewAccount] = useState(activeAccounts.filter(a => a.userId === activeUsers[0]?.id)[0]?.id)
+  const [newAccount, setNewAccount] = useState(() => activeAccounts.find(a => a.userId === activeUsers[0]?.id)?.id)
   const [amount, setAmount] = useState('')
   const [description, setDescription] = useState('')
   const [transactionCategory, setTransactionCategory] = useState('other')
   const [categoryTouched, setCategoryTouched] = useState(false)
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0])
+  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0])
   const [isInstallment, setIsInstallment] = useState(false)
 
   const [installmentAmountMode, setInstallmentAmountMode] = useState('total') // total: toplam tutar, monthly: taksit tutari
@@ -217,7 +223,7 @@ function App() {
   useEffect(() => {
     localStorage.setItem('portfolio', JSON.stringify(portfolio))
   }, [portfolio])
-  const { goldPrices, goldFetchError, fetchGoldPrices, lastUpdateTime } = useGoldPrices()
+  const { goldPrices, goldFetchError, fetchGoldPrices, lastUpdateTime } = useGoldPrices(currentView === 'portfolio' || showPortfolioModal)
 
   const [showFeedbackModal, setShowFeedbackModal] = useState(false)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
@@ -426,10 +432,10 @@ function App() {
 
   // Swipe and Pull Logic
   const [isRefreshing, setIsRefreshing] = useState(false)
-  const [pullStartY, setPullStartY] = useState(0)
+  const pullStartY = useRef(0)
   const [pullMoveY, setPullMoveY] = useState(0)
-  const [touchStartX, setTouchStartX] = useState(0)
-  const [touchEndX, setTouchEndX] = useState(0)
+  const touchStartX = useRef(0)
+  const touchEndX = useRef(0)
 
   const scrollContainerRef = useRef(null)
   const budgetDetailScrollRef = useRef(null)
@@ -456,6 +462,7 @@ function App() {
       }
 
       try {
+        const { requestNotificationPermission } = await import('./lib/firebase')
         const token = await requestNotificationPermission();
         if (token) {
           console.log('Notification token received:', token);
@@ -498,11 +505,18 @@ function App() {
     return () => clearTimeout(timer);
   }, [isSupabaseConfigured, profile?.id]);
 
-  const fetchInitialData = useCallback(async () => {
-    if (!isSupabaseConfigured || !profile?.family_id) return
+  const familyId = profile?.family_id
+  const sync = useMemo(() => createFamilySync(supabase, familyId), [familyId])
 
+  const fetchInitialData = useCallback(async ({ retry = false } = {}) => {
+    const version = ++sync.refreshVersion
+    if (!isSupabaseConfigured || !sync.familyId) return
     try {
-      const familyId = profile.family_id
+      if (retry) sync.retryFailed()
+      const writes = sync.writes
+      await writes
+      if (version !== sync.refreshVersion || sync.failed) return
+      const familyId = sync.familyId
       const isLocalDevFamily = familyId === '11111111-1111-1111-1111-111111111111'
 
       async function loadTransactions() {
@@ -539,6 +553,9 @@ function App() {
         supabase.from('recurring_payments').select('*').eq('family_id', familyId).neq('status', 0).order('created_at', { ascending: true })
       ]);
 
+      if (version !== sync.refreshVersion) return
+      // Discard a stale read if the user changed data while pages were loading.
+      if (writes !== sync.writes) return fetchInitialData()
       if (uErr || aErr || tErr) {
         console.warn('Bazı tablolar henüz hazır değil (Schema lag). Refresh bekleniyor...', {uErr, aErr, tErr})
       }
@@ -548,12 +565,17 @@ function App() {
       }
 
       if (users && accounts && transactions) {
-        // Transform snake_case from DB to camelCase for App
-        setData({
+        const loaded = {
           users: toCamelCase(users),
           accounts: toCamelCase(accounts),
           transactions: toCamelCase(transactions)
-        })
+        }
+        const limits = userLimitsData
+          ? Object.fromEntries(userLimitsData.map(item => [item.user_id, item.limit_amount]))
+          : sync.saved?.limits ?? {}
+        sync.saved = { data: loaded, limits }
+        setData(loaded)
+        setUserLimits(limits)
       }
 
       if (eventsData) {
@@ -580,6 +602,7 @@ function App() {
 
           if (migratedPayments.length > 0) {
             const { error: migrationError } = await supabase.from('recurring_payments').upsert(migratedPayments)
+            if (version !== sync.refreshVersion) return
             if (migrationError) {
               console.error('Recurring payments migration error:', migrationError)
             } else {
@@ -592,21 +615,18 @@ function App() {
         }
       }
 
-      if (userLimitsData) {
-        const limitsObj = {}
-        userLimitsData.forEach(l => {
-          limitsObj[l.user_id] = l.limit_amount
-        })
-        setUserLimits(limitsObj)
+      const setLoadedPortfolio = value => {
+        sync.portfolio = value
+        setPortfolio(value)
       }
-
+      if (pErr) return
       if (portfolioData && portfolioData.length > 0) {
         try {
           const p = portfolioData[0];
 
             if (p) {
               const items = typeof p.items === 'string' ? JSON.parse(p.items) : (p.items || {});
-              setPortfolio({
+              setLoadedPortfolio({
                 lastTotal: p.last_total,
               lastUpdated: p.last_updated,
               items: items,
@@ -615,7 +635,7 @@ function App() {
           }
         } catch (e) { console.error("Portfolio parse error", e) }
       } else {
-        setPortfolio({
+        setLoadedPortfolio({
           lastTotal: 0,
           lastUpdated: null,
           items: { gram: 0, gram22: 0, ceyrek: 0, yarim: 0, tam: 0, cumhuriyet: 0, ethereum: 0, usd: 0, eur: 0, custom: [] },
@@ -626,29 +646,43 @@ function App() {
     } catch (error) {
       logger.error('App.fetchInitialData error', { error: error.message, stack: error.stack })
     }
-  }, [isSupabaseConfigured, isLocalRuntime, profile?.family_id])
+  }, [isSupabaseConfigured, isLocalRuntime, sync])
 
   useEffect(() => {
     fetchInitialData()
 
-    if (!isSupabaseConfigured) return
+    if (!isSupabaseConfigured || !sync.familyId) return
 
-    // Real-time subscriptions
+    // Batch bursts such as installment inserts, including a final refresh after the last event.
+    let timer
+    let firstEvent
+    const scheduleRefresh = () => {
+      const now = Date.now()
+      firstEvent ??= now
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        firstEvent = undefined
+        fetchInitialData()
+      }, Math.max(0, Math.min(140, 800 - (now - firstEvent))))
+    }
+
     const transactionSubscription = supabase
       .channel('public:transactions')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, fetchInitialData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, scheduleRefresh)
       .subscribe()
 
     const recurringPaymentSubscription = supabase
       .channel('public:recurring_payments')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'recurring_payments' }, fetchInitialData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'recurring_payments' }, scheduleRefresh)
       .subscribe()
 
     return () => {
+      clearTimeout(timer)
+      sync.refreshVersion++
       supabase.removeChannel(transactionSubscription)
       supabase.removeChannel(recurringPaymentSubscription)
     }
-  }, [isSupabaseConfigured, fetchInitialData])
+  }, [isSupabaseConfigured, fetchInitialData, sync])
 
   // Check for Orphan Data (Migration Check)
   useEffect(() => {
@@ -674,25 +708,26 @@ function App() {
       }
     }
     checkOrphans()
-  }, [profile])
+  }, [profile?.family_id])
 
 
   const handleTouchStart = (e) => {
-    setTouchStartX(e.touches[0].clientX)
+    touchEndX.current = 0
+    touchStartX.current = e.touches[0].clientX
     // Only enable pull to refresh if we are at the top of the scroll container
     if (scrollContainerRef.current && scrollContainerRef.current.scrollTop === 0) {
-      setPullStartY(e.touches[0].clientY)
+      pullStartY.current = e.touches[0].clientY
     } else {
-      setPullStartY(0)
+      pullStartY.current = 0
     }
   }
 
   const handleTouchMove = (e) => {
-    setTouchEndX(e.touches[0].clientX)
-    if (!pullStartY) return
+    touchEndX.current = e.touches[0].clientX
+    if (!pullStartY.current) return
 
     const currentY = e.touches[0].clientY
-    const diff = currentY - pullStartY
+    const diff = currentY - pullStartY.current
 
     // Only allow pulling down and limit the visual pull distance
     if (diff > 0 && diff < 200) {
@@ -713,7 +748,9 @@ function App() {
 
   const handleTouchEnd = async () => {
     // Check for Left-to-Right swipe (Back)
-    if (touchStartX && touchEndX && (touchEndX - touchStartX > 120)) {
+    if (touchStartX.current && touchEndX.current - touchStartX.current > 120) {
+      pullStartY.current = 0
+      setPullMoveY(0)
       if (currentView === 'budgetDetail') {
         closeBudgetDetail();
       } else if (currentView === 'portfolio') {
@@ -721,15 +758,15 @@ function App() {
       } else {
         setCurrentView('welcome');
       }
-      setTouchStartX(0)
-      setTouchEndX(0)
+      touchStartX.current = 0
+      touchEndX.current = 0
       return
     }
 
     if (pullMoveY > 100) { // Threshold to trigger refresh
       setIsRefreshing(true)
       setPullMoveY(100) // Snap to loading position
-      await fetchInitialData()
+      await fetchInitialData({ retry: true })
       setTimeout(() => {
         setIsRefreshing(false)
         setPullMoveY(0)
@@ -737,44 +774,9 @@ function App() {
     } else {
       setPullMoveY(0) // Snap back if threshold not met
     }
-    setPullStartY(0)
-    setTouchStartX(0)
-    setTouchEndX(0)
-  }
-
-  // Function to save to Supabase
-  const syncToSupabase = async (newData, newLimits) => {
-    if (!isSupabaseConfigured || !profile?.family_id) return
-
-    try {
-      const familyId = profile.family_id
-      
-      const addFamilyId = (items) => items.map(item => ({ ...toSnakeCase([item])[0], family_id: familyId }))
-      const addFamilyIdToTransactions = (items) => items.map(item => {
-        const normalized = { ...toSnakeCase([item])[0], family_id: familyId }
-        delete normalized.category
-        return normalized
-      })
-
-      // Transform camelCase from App to snake_case for DB
-      if (newData.users) await supabase.from('users').upsert(addFamilyId(newData.users))
-      if (newData.accounts) await supabase.from('accounts').upsert(addFamilyId(newData.accounts))
-      if (newData.transactions?.length) {
-        const rows = addFamilyIdToTransactions(newData.transactions)
-        const byId = new Map(rows.map(row => [String(row.id), row]))
-        const { error } = await supabase.from('transactions').upsert([...byId.values()])
-        if (error) alert(`İşlemler kaydedilemedi: ${error.message}`)
-      }
-
-      const limitsArray = Object.entries(newLimits).map(([user_id, limit_amount]) => ({
-        user_id,
-        limit_amount,
-        family_id: familyId
-      }))
-      if (limitsArray.length > 0) await supabase.from('user_limits').upsert(limitsArray)
-    } catch (error) {
-      console.error('Error syncing to Supabase:', error)
-    }
+    pullStartY.current = 0
+    touchStartX.current = 0
+    touchEndX.current = 0
   }
 
   const syncPortfolioToSupabase = async (newPortfolio) => {
@@ -845,15 +847,17 @@ function App() {
   }
 
 
-  // Update data sync effect - Supabase only
   useEffect(() => {
-    syncToSupabase(data, userLimits)
-  }, [data, userLimits])
+    if (!sync.saved || !sync.familyId) return
+    if (sync.saved.data === data && sync.saved.limits === userLimits) return
+    sync.enqueue({ data, limits: userLimits })
+  }, [data, userLimits, sync])
 
-  // Portfolio Sync - Supabase only
   useEffect(() => {
-    syncPortfolioToSupabase(portfolio)
-  }, [portfolio])
+    if (sync.saved && sync.portfolio !== portfolio) {
+      syncPortfolioToSupabase(portfolio)
+    }
+  }, [portfolio, sync])
 
   // Last Visit Tracking (localStorage)
   useEffect(() => {
@@ -873,6 +877,16 @@ function App() {
 
 
 
+  const [day, setDay] = useState(() => getIstanbulToday().getTime())
+  useEffect(() => {
+    const updateDay = () => setDay(getIstanbulToday().getTime())
+    const interval = setInterval(updateDay, 60000)
+    document.addEventListener('visibilitychange', updateDay)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', updateDay)
+    }
+  }, [])
   const now = new Date();
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const getPreviousMonthKey = () => {
@@ -964,7 +978,6 @@ function App() {
     return null
   }
 
-  const isExpenseTransaction = (transaction) => !isIncomeTransaction(transaction)
   const getSignedTransactionAmount = (transaction) => isIncomeTransaction(transaction) ? transaction.amount : -transaction.amount
   const formatTransactionAmount = (transaction) => `${isIncomeTransaction(transaction) ? '+' : ''}${money(transaction.amount)}`
   const getTransactionAmountClass = (transaction) => isIncomeTransaction(transaction) || isRefund(transaction)
@@ -1130,23 +1143,12 @@ function App() {
         return additions.length ? { ...prev, transactions: [...prev.transactions, ...additions] } : prev
       })
     }
-  }, [subscriptions, activeAccounts, currentMonth, data.transactions])
+  }, [subscriptions, activeAccounts, currentMonth, data.transactions, day])
 
 
 
 
 
-
-  const getIstanbulToday = () => {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Europe/Istanbul',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).formatToParts(new Date())
-    const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
-    return new Date(Number(values.year), Number(values.month) - 1, Number(values.day))
-  }
 
   const addDays = (baseDate, days) => {
     const result = new Date(baseDate)
@@ -1180,10 +1182,9 @@ function App() {
     return dateKey >= formatDateKey(startDate) && dateKey <= formatDateKey(endDate)
   }
 
-  const getCashFlowAccountIds = (userId) => {
-    if (userId === 'all') return reportAccounts.map(account => account.id)
-    return reportAccounts.filter(account => account.userId === userId).map(account => account.id)
-  }
+  const getCashFlowAccountIds = userId => new Set(reportAccounts
+    .filter(account => userId === 'all' || account.userId === userId)
+    .map(account => account.id))
 
   const getIncomeLogKey = (transaction) => {
     const descriptionKey = (getDisplayDescription(transaction.description) || '').trim().toLocaleLowerCase('tr-TR')
@@ -1209,7 +1210,7 @@ function App() {
       .filter(transaction => transaction.status === 1)
       .filter(isIncomeTransaction)
       .filter(transaction => !isOneTimeIncome(transaction))
-      .filter(transaction => accountIds.includes(transaction.accountId))
+      .filter(transaction => accountIds.has(transaction.accountId))
       .sort((a, b) => {
         const dateCompare = a.date.localeCompare(b.date)
         if (dateCompare !== 0) return dateCompare
@@ -1305,6 +1306,16 @@ function App() {
     return { ok: true }
   }
 
+  const recurringMarkers = useMemo(() => {
+    const markers = new Set()
+    for (const transaction of activeTransactions) {
+      const description = transaction.description
+      if (!description?.includes('[tekrar:')) continue
+      for (const marker of description.match(/\[tekrar:[^\]]+\]/g) || []) markers.add(marker)
+    }
+    return markers
+  }, [activeTransactions])
+
   const getRecurringOccurrencesForRange = (startDate, endDate, userId = 'all') => {
     const occurrences = []
     const cursor = new Date(startDate.getFullYear(), startDate.getMonth(), 1)
@@ -1316,7 +1327,7 @@ function App() {
 
       subscriptions
         .filter(item => item.status !== 0)
-        .filter(item => accountIds.includes(item.accountId))
+        .filter(item => accountIds.has(item.accountId))
         .forEach(item => {
           const createdAt = item.createdAt || item.created_at || formatDateKey(getIstanbulToday())
           const startMonthKey = String(createdAt).slice(0, 7)
@@ -1328,8 +1339,7 @@ function App() {
           if (!isDateBetween(dateKey, startDate, endDate)) return
 
           const marker = `[tekrar:${item.id}:${monthKey}]`
-          const alreadyGenerated = activeTransactions.some(t => t.status !== 0 && t.description?.includes(marker))
-          if (alreadyGenerated) return
+          if (recurringMarkers.has(marker)) return
 
           occurrences.push({
             id: `recurring-${item.id}-${monthKey}`,
@@ -1388,7 +1398,7 @@ function App() {
     const realTransactions = activeTransactions
       .filter(t => t.status === 1)
       .filter(transaction => isExpenseTransaction(transaction) || isOneTimeIncome(transaction))
-      .filter(t => accountIds.includes(t.accountId))
+      .filter(t => accountIds.has(t.accountId))
       .filter(t => isDateBetween(t.date, startDate, endDate))
       .map(t => ({
         id: t.id,
@@ -1417,12 +1427,6 @@ function App() {
     }
   }
 
-  const getCashFlowForDays = (days, userId = 'all') => {
-    const startDate = getIstanbulToday()
-    const endDate = addDays(startDate, days)
-    return getCashFlowForRange(startDate, endDate, userId)
-  }
-
   const setCashFlowMonth = (monthKey) => {
     const [year, month] = monthKey.split('-').map(Number)
     const start = new Date(year, month - 1, 1)
@@ -1448,29 +1452,23 @@ function App() {
       .sort((a, b) => a.date.localeCompare(b.date))
   }
 
-  const upcomingPayments = getUpcomingPayments(5)
-
-  const cashFlowWindows = [
-    { key: 'short', label: 'Kısa Vade', days: 7 },
-    { key: 'medium', label: 'Orta Vade', days: 30 },
-    { key: 'long', label: 'Uzun Vade', days: 90 }
-  ].map(item => ({ ...item, ...getCashFlowForDays(item.days, cashFlowUser) }))
-
-  const cashFlowSelectedRange = (() => {
+  const getSelectedCashFlow = () => {
     const start = cashFlowStartDate ? parseDateKey(cashFlowStartDate) : getIstanbulToday()
     const end = cashFlowEndDate ? parseDateKey(cashFlowEndDate) : addDays(start, 30)
     const normalizedStart = start <= end ? start : end
     const normalizedEnd = start <= end ? end : start
     return getCashFlowForRange(normalizedStart, normalizedEnd, cashFlowUser)
-  })()
-
-  const getDebtByUser = (userId) => {
-    const userAccountIds = activeAccounts.filter(acc => acc.userId === userId).map(acc => acc.id)
-    return activeTransactions
-      .filter(t => userAccountIds.includes(t.accountId))
-      .filter(isExpenseTransaction)
-      .reduce((acc, curr) => acc + curr.amount, 0)
   }
+
+  const dashboardSpending = useMemo(() => new Map(activeUsers.map(user => [
+    user.id, getMonthlyBudget({
+      accounts: data.accounts || [],
+      transactions: data.transactions || [],
+      userId: user.id,
+      month: currentMonth,
+      limit: 0,
+    }).spent
+  ])), [activeUsers, data.accounts, data.transactions, currentMonth])
 
   const handleUserChange = (uId) => {
     setNewUser(uId)
@@ -1793,9 +1791,9 @@ function App() {
 
     const userBreakdown = activeUsers
       .map(user => {
-        const accountIds = reportAccounts.filter(account => account.userId === user.id).map(account => account.id)
+        const accountIds = getCashFlowAccountIds(user.id)
         const total = transactions
-          .filter(item => accountIds.includes(item.accountId))
+          .filter(item => accountIds.has(item.accountId))
           .filter(isExpenseTransaction)
           .reduce((sum, item) => sum + item.amount, 0)
         return { user, total }
@@ -1804,10 +1802,10 @@ function App() {
       .filter(item => item.total > 0)
       .sort((a, b) => b.total - a.total)
 
-    return { transactions, income, expenses, recurringExpenses, net, userBreakdown }
+      return { transactions, income, expenses, recurringExpenses, net, userBreakdown }
   }
 
-  const monthlyReport = getMonthlyReport()
+  const monthlyReport = showExtractModal ? getMonthlyReport() : null
   const saveCash = async (owner, amount, description, { entry, adjustment, token }) => {
     const period = adjustment ? extractMonth : extractMonth + '/' + token
     const id = entry?.id ?? ['cash', profile?.family_id || 'local', period, owner].join(':')
@@ -1828,8 +1826,9 @@ function App() {
     if (isInstallmentPurchase(transaction) && !/\[tekrar:/.test(transaction.description || '')) return 'installment'
     return 'purchase'
   }
+
   const handleShareWhatsApp = () => {
-    const filteredTransactions = getExtractTransactions();
+    const filteredTransactions = monthlyReport.transactions;
 
     if (filteredTransactions.length === 0) {
       alert("Paylaşılacak işlem bulunamadı.");
@@ -3061,6 +3060,7 @@ function App() {
   }
 
   if (currentView === 'cashflow') {
+    const cashFlowSelectedRange = getSelectedCashFlow()
     const formatCurrencyCompact = (value) => money(value, { maximumFractionDigits: 0 })
 
     const formatCashFlowDate = (dateKey) => {
@@ -3719,6 +3719,7 @@ function App() {
                             })}
                           </div>
                         </div>
+
                       </div>
                       <div className="mb-6">
                         <div className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all duration-300 ${isInstallment ? 'bg-indigo-50 dark:bg-indigo-900/20 border-indigo-200 dark:border-indigo-800' : 'bg-gray-50 dark:bg-slate-800 border-gray-200 dark:border-slate-700 hover:bg-gray-100 dark:hover:bg-slate-700'}`} onClick={() => setIsInstallment(!isInstallment)}>
@@ -3904,6 +3905,8 @@ function App() {
       </div>
     )
   }
+
+  const upcomingPayments = getUpcomingPayments(5)
 
   return (
     <div className="min-h-screen bg-[#F2F4F8] dark:bg-slate-950 transition-colors duration-300 flex items-center justify-center p-0 sm:p-8 font-sans relative overflow-hidden">
@@ -4176,14 +4179,9 @@ function App() {
             </div>
             <div className="space-y-3 mb-4">
               {orderedDashboardUsers.map((user, userIndex) => {
+                const userSpending = dashboardSpending.get(user.id) ?? 0
                 const userLimit = userLimits[user.id] || 0
-                const { spent: userSpending, remaining } = getMonthlyBudget({
-                  accounts: data.accounts || [],
-                  transactions: data.transactions || [],
-                  userId: user.id,
-                  month: currentMonth,
-                  limit: userLimit,
-                })
+                const remaining = userLimit - userSpending
                 const percentage = userLimit > 0 ? Math.min(Math.max((userSpending / userLimit) * 100, 0), 100) : 0
                 const isLimitExceeded = userLimit > 0 && userSpending > userLimit
 

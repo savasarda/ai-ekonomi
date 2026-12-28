@@ -15,6 +15,8 @@ const serviceLogos = [
   ['playstation-plus.png', /\b(?:play[ ._-]*station|ps)[ ._-]*(?:plus\b|\+(?![+\w]))/]
 ]
 
+export const paymentLogoPaths = serviceLogos.map(([file]) => '/logos/' + file)
+
 export function getPaymentLogo(description) {
   const name = String(description ?? '')
     .normalize('NFKD')
