@@ -43,7 +43,7 @@ export default function CashAdjustment({ users, filter, report, money, onSave, o
   }
   const labels = [tr('Nakit gideri', 'Cash expense'), tr('Elimde kalan', 'Remaining balance')]
   return (
-    <section className="space-y-3 print:hidden">
+    <section className="st-cash space-y-3 print:hidden">
       <div className="grid grid-cols-2 gap-2">
         {[
           { key: 'expense', label: labels[0], Icon: Wallet },
@@ -90,7 +90,7 @@ export default function CashAdjustment({ users, filter, report, money, onSave, o
               className="min-w-0 flex-1 rounded-xl p-3 bg-white dark:bg-slate-800 text-base" />
             <button type="button" disabled={!preview || (!remaining && preview.cash === 0) ||
               (preview.cash === previous && (!editing || (description.trim() || 'Nakit gider') === editing.description))} onClick={() => save(preview.cash)}
-              className="rounded-xl bg-indigo-600 px-4 font-bold text-white disabled:opacity-40">{tr('Kaydet', 'Save')}</button>
+              className="st-save rounded-xl bg-indigo-600 px-4 font-bold text-white disabled:opacity-40">{tr('Kaydet', 'Save')}</button>
           </div>
           <div role="status">
             {message || (raw && (preview

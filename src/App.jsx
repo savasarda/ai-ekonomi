@@ -1,6 +1,6 @@
 import PeriodOverview from './components/PeriodOverview'
 import { getMonthlyBudget, getReportAccountId, isIncomeTransaction } from '../supabase/functions/_shared/monthlyBudget.js'
-import CashAdjustment from './components/CashAdjustment'
+import StatementModal from './components/StatementModal'
 import InstallmentRefundModal from './components/Modals/InstallmentRefundModal'
 import InstallmentLadder from './components/InstallmentLadder'
 import { getInstallmentLadder } from './lib/installmentLadder'
@@ -20,7 +20,7 @@ import SettingsModal from './components/Modals/SettingsModal'
 
 import { moneyTips } from './data/moneyTips'
 import { requestNotificationPermission } from './lib/firebase'
-import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, ShoppingBag, Repeat, X, Settings, Eye, EyeOff, Home, History, Undo2, CalendarDays } from 'lucide-react'
+import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Menu, ChevronDown, ChevronUp, X, Settings, Eye, EyeOff, Home, History, Undo2, CalendarDays } from 'lucide-react'
 
 import WelcomeScreen from './components/WelcomeScreen'
 import NeedsList from './components/NeedsList'
@@ -291,7 +291,6 @@ function App() {
 
   // Extract Filter
   const [extractFilterUser, setExtractFilterUser] = useState(null)
-  const [statementExpenseFilter, setStatementExpenseFilter] = useState('all')
   const [extractMonth, setExtractMonth] = useState(() => {
     const date = new Date()
     date.setMonth(date.getMonth() - 1)
@@ -1771,12 +1770,12 @@ function App() {
   }
 
   const getExtractMonthOptions = () => {
-    const months = new Set([currentMonth, getPreviousMonthKey()])
+    const months = new Set([extractMonth, currentMonth, getPreviousMonthKey()])
     activeTransactions
       .filter(transaction => transaction.status === 1)
       .forEach(transaction => {
         const monthKey = transaction.date?.slice(0, 7)
-        if (monthKey && (monthKey < currentMonth || isRefund(transaction))) months.add(monthKey)
+        if (monthKey) months.add(monthKey)
       })
 
     return Array.from(months).sort((a, b) => b.localeCompare(a))
@@ -1829,50 +1828,6 @@ function App() {
     if (isInstallmentPurchase(transaction) && !/\[tekrar:/.test(transaction.description || '')) return 'installment'
     return 'purchase'
   }
-  const statementExpenses = showExtractModal
-    ? monthlyReport.transactions.filter(isExpenseTransaction).sort((a, b) => b.amount - a.amount)
-    : []
-  const statementIncome = showExtractModal ? monthlyReport.transactions.filter(isIncomeTransaction) : []
-  const statementText = (tr, en) => language === 'en' ? en : tr
-  const statementKinds = {
-    installment: { label: statementText('Taksit', 'Installments'), Icon: CreditCard, color: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' },
-    subscription: { label: statementText('Abonelik', 'Subscriptions'), Icon: Repeat, color: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' },
-    fixed: { label: statementText('Sabit ödeme', 'Fixed payments'), Icon: Receipt, color: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' },
-  }
-  const renderStatementTransaction = (transaction, kind, hiddenOnScreen = false) => {
-    const account = reportAccounts.find(item => item.id === transaction.accountId)
-    const owner = extractFilterUser === null ? activeUsers.find(item => item.id === account?.userId) : null
-    const description = getDisplayDescription(transaction.description)
-    const sequence = kind === 'installment' ? description.match(installmentSuffix) : null
-    const title = sequence ? description.replace(installmentSuffix, '') : description
-    const { Icon, color } = statementKinds[kind] || (kind === 'cash' || isIncomeTransaction(transaction)
-      ? { Icon: Wallet, color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' }
-      : { Icon: ShoppingBag, color: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200' })
-    const tag = sequence
-      ? `${sequence[1]}/${sequence[2]} ${statementText('taksit', 'installment')}`
-      : statementKinds[kind]?.label || getRecurringTransactionLabel(transaction.type)
-    const metadata = [owner?.name, account?.name, tag, dateLabel(transaction.date, { day: 'numeric', month: 'short' })].filter(Boolean)
-
-    return (
-      <div key={transaction.id} className={`print-transaction ${hiddenOnScreen ? 'hidden print:grid' : 'grid'} grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2 border-b border-indigo-100 px-2.5 py-3 last:border-b-0 dark:border-slate-700 sm:gap-3 sm:px-4`}>
-        <span className={`flex size-9 items-center justify-center rounded-xl sm:size-10 ${color}`}><Icon size={18} aria-hidden="true" /></span>
-        <div className="min-w-0">
-          <p className="break-words text-sm font-extrabold text-slate-950 dark:text-white">{title || statementText('İşlem', 'Transaction')}</p>
-          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{metadata.join(' · ')}</p>
-          {sequence && (
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-              {statementText('Alışveriş toplamı', 'Purchase total')} {money(transaction.amount * Number(sequence[2]))}
-            </p>
-          )}
-        </div>
-        <p className={`max-w-[30vw] break-words text-right text-sm font-black tabular-nums sm:max-w-40 sm:text-base ${getTransactionAmountClass(transaction)}`}>
-          {formatTransactionAmount(transaction)}
-        </p>
-      </div>
-    )
-  }
-  const extractMonthOptions = getExtractMonthOptions()
-
   const handleShareWhatsApp = () => {
     const filteredTransactions = getExtractTransactions();
 
@@ -3523,7 +3478,6 @@ function App() {
                             setExtractFilterUser(selectedMonthDetail.selectedUserId)
                             setSelectedMonthDetail(null)
                             setCurrentView('economy')
-                            setStatementExpenseFilter('all')
                             setShowExtractModal(true)
                           }}>{language === 'en' ? 'Edit in statement' : 'Ekstre’den düzenle'}</button> :
                           <div className="flex items-center gap-1">
@@ -4126,7 +4080,7 @@ function App() {
                         case 'paymentCalendar': setCurrentView('paymentCalendar'); break;
                         case 'cards': setShowCardsModal(true); break;
                         case 'reset': handleResetAllData(); break;
-                        case 'extract': setStatementExpenseFilter('all'); setExtractFilterUser(null); setExtractMonth(currentMonth); setShowExtractModal(true); break;
+                        case 'extract': setExtractFilterUser(null); setExtractMonth(currentMonth); setShowExtractModal(true); break;
                         case 'portfolio': handleOpenPortfolio(); break;
                         case 'feedback': setShowFeedbackModal(true); break;
                         case 'settings': setShowSettingsModal(true); break;
@@ -4996,158 +4950,23 @@ function App() {
 
 
       {/* Extract Modal */}
-      {
-        showExtractModal && (
-          <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center pointer-events-none">
-            <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-md pointer-events-auto transition-opacity print:hidden" onClick={() => setShowExtractModal(false)}></div>
-            <div id="print-area" role="dialog" aria-modal="true" aria-labelledby="statement-title" className="statement-sheet bg-[#f0f2fb] dark:bg-slate-950 w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl relative z-10 shadow-2xl overflow-y-auto custom-scrollbar pointer-events-auto">
-              {/* Print Only Header */}
-              <div className="print-header hidden print:block mb-10 border-b-2 border-indigo-900 pb-6">
-                <div className="flex justify-between items-center">
-                  <div>
-                    <h1 className="text-3xl font-black text-indigo-900">AIEkonomi</h1>
-                    <p className="text-gray-500 font-bold uppercase tracking-widest text-xs">Finansal İşlem Ekstresi</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-bold text-gray-800">{dateLabel(new Date(), { day: '2-digit', month: 'long', year: 'numeric' })}</p>
-                    <p className="text-xs text-gray-500 capitalize">{dateLabel(extractMonth + '-01', { month: 'long', year: 'numeric' })} Dönemi</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="statement-toolbar no-print print:hidden flex items-center justify-between gap-2">
-                <h3 id="statement-title" className="text-3xl font-black tracking-tight text-slate-950 dark:text-white">
-                  {statementText('Ekstre', 'Statement')}
-                </h3>
-                <div className="flex gap-1.5 text-indigo-950 dark:text-indigo-100">
-                  {[
-                    { Icon: Share2, label: statementText('WhatsApp ile Paylaş', 'Share via WhatsApp'), action: handleShareWhatsApp },
-                    { Icon: Printer, label: statementText('Yazdır', 'Print'), action: () => window.print() },
-                    { Icon: X, label: statementText('Kapat', 'Close'), action: () => setShowExtractModal(false) },
-                  ].map(({ Icon, label, action }) => (
-                    <button key={label} type="button" onClick={action} aria-label={label} title={label}
-                      className="flex size-10 items-center justify-center rounded-xl border border-indigo-200 hover:bg-indigo-100 dark:border-slate-700 dark:hover:bg-slate-800">
-                      <Icon size={18} aria-hidden="true" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <label className="relative block no-print print:hidden">
-                  <span className="sr-only">{statementText('Ekstre dönemi', 'Statement period')}</span>
-                  <Calendar size={19} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-indigo-800 dark:text-indigo-300" />
-                  <select value={extractMonth}
-                    onChange={event => { setExtractMonth(event.target.value); setStatementExpenseFilter('all') }}
-                    className="w-full appearance-none rounded-2xl border border-indigo-100 bg-white py-3 ps-10 pe-9 text-base font-bold capitalize text-slate-950 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
-                    {extractMonthOptions.map(monthKey => (
-                      <option key={monthKey} value={monthKey}>{dateLabel(monthKey + '-01', { month: 'long', year: 'numeric' })}</option>
-                    ))}
-                  </select>
-                  <ChevronDown size={17} aria-hidden="true" className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-indigo-800 dark:text-indigo-300" />
-                </label>
-
-                <div className="statement-filters no-print print:hidden rounded-2xl border border-indigo-100 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
-                  {[{ id: null, name: t.all }, ...activeUsers].map(person => (
-                    <button key={person.id ?? 'all'} type="button" aria-pressed={extractFilterUser === person.id}
-                      onClick={() => { setExtractFilterUser(person.id); setStatementExpenseFilter('all') }}
-                      className={`min-w-0 rounded-xl px-2 py-2.5 text-sm font-bold ${extractFilterUser === person.id
-                        ? 'bg-indigo-800 text-white' : 'text-slate-800 hover:bg-indigo-50 dark:text-slate-200 dark:hover:bg-slate-800'}`}>
-                      {person.name}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="rounded-2xl bg-gradient-to-br from-indigo-800 to-indigo-950 p-4 text-white shadow-sm print:border print:border-slate-300 print:bg-none print:text-slate-950 sm:p-5">
-                  <p className="text-sm font-semibold text-indigo-100 print:text-slate-700">{statementText('Net bakiye', 'Net balance')}</p>
-                  <p className="mt-1 break-words text-3xl font-black tracking-tight tabular-nums sm:text-4xl">{money(monthlyReport.net)}</p>
-                  <div className="mt-4 grid grid-cols-2 divide-x divide-white/30 border-t border-white/30 pt-3 print:divide-slate-300 print:border-slate-300">
-                    <div className="min-w-0 pe-2">
-                      <p className="text-sm text-indigo-100 print:text-slate-700">{statementText('Gelir', 'Income')}</p>
-                      <p className="break-words text-base font-black tabular-nums sm:text-xl">{money(monthlyReport.income)}</p>
-                    </div>
-                    <div className="min-w-0 ps-3">
-                      <p className="text-sm text-indigo-100 print:text-slate-700">{statementText('Gider', 'Expenses')}</p>
-                      <p className="break-words text-base font-black tabular-nums sm:text-xl">{money(monthlyReport.expenses)}</p>
-                    </div>
-                  </div>
-                </div>
-
-                {activeUsers.length > 0 && (
-                  <CashAdjustment key={[profile?.family_id, extractMonth, extractFilterUser].join(':')}
-                    users={activeUsers} filter={extractFilterUser} report={monthlyReport}
-                    onShowDetails={owner => {
-                      setShowExtractModal(false)
-                      setSelectedMonthDetail({ monthKey: extractMonth, selectedUserId: owner })
-                      setCurrentView('budgetDetail')
-                    }}
-                    money={money} onSave={saveCash} english={language === 'en'} />
-                )}
-
-                <section aria-labelledby="statement-expenses-title" className="space-y-2.5">
-                  <h4 id="statement-expenses-title" className="text-xl font-black text-slate-950 dark:text-white">
-                    {statementText('Harcamalar', 'Expenses')}
-                  </h4>
-                  <div className="no-print print:hidden flex flex-wrap gap-1.5">
-                    {[['all', t.all], ...Object.entries(statementKinds).map(([key, { label }]) => [key, label])].map(([key, label]) => (
-                      <button key={key} type="button" aria-pressed={statementExpenseFilter === key}
-                        onClick={() => setStatementExpenseFilter(key)}
-                        className={`rounded-full border px-2.5 py-1.5 text-xs font-bold sm:px-3 sm:text-sm ${
-                          statementExpenseFilter === key ? 'border-indigo-800 bg-indigo-800 text-white'
-                            : 'border-indigo-200 text-indigo-950 hover:bg-indigo-100 dark:border-slate-700 dark:text-indigo-100 dark:hover:bg-slate-800'
-                        }`}>
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="overflow-hidden rounded-2xl border border-indigo-100 bg-white dark:border-slate-700 dark:bg-slate-900">
-                    {statementExpenses.map(transaction => {
-                      const kind = getStatementExpenseKind(transaction)
-                      return renderStatementTransaction(transaction, kind, statementExpenseFilter !== 'all' && statementExpenseFilter !== kind)
-                    })}
-                    {!statementExpenses.some(transaction => statementExpenseFilter === 'all' || getStatementExpenseKind(transaction) === statementExpenseFilter) && (
-                      <p className="no-print print:hidden p-4 text-center text-sm text-slate-600 dark:text-slate-300">
-                        {statementText('Bu filtrede harcama yok.', 'No expenses match this filter.')}
-                      </p>
-                    )}
-                  </div>
-                </section>
-
-                {statementIncome.length > 0 && (
-                  <section className="space-y-2">
-                    <h4 className="text-lg font-black text-slate-950 dark:text-white">{statementText('Gelirler', 'Income')}</h4>
-                    <div className="overflow-hidden rounded-2xl border border-indigo-100 bg-white dark:border-slate-700 dark:bg-slate-900">
-                      {statementIncome.map(transaction => renderStatementTransaction(transaction, 'income'))}
-                    </div>
-                  </section>
-                )}
-
-                {monthlyReport.userBreakdown.length > 0 && (
-                  <details className="rounded-2xl border border-indigo-100 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-                    <summary className="cursor-pointer text-sm font-bold text-slate-950 dark:text-white">{statementText('Kişi dağılımı', 'By person')}</summary>
-                    <div className="mt-2 space-y-2 text-sm text-slate-700 dark:text-slate-200">
-                      {monthlyReport.userBreakdown.map(({ user, total }) => (
-                        <div key={user.id} className="flex justify-between gap-2">
-                          <span>{user.name}</span><strong className="tabular-nums">{money(total)}</strong>
-                        </div>
-                      ))}
-                      <div className="flex justify-between gap-2 border-t border-indigo-100 pt-2 dark:border-slate-700">
-                        <span>{statementText('Planlı gider', 'Scheduled expenses')}</span>
-                        <strong className="tabular-nums">{money(monthlyReport.recurringExpenses)}</strong>
-                      </div>
-                    </div>
-                  </details>
-                )}
-
-                <div className="print-total hidden print:block text-right font-black text-indigo-900">
-                  {statementText('Toplam gider', 'Total expenses')} {money(monthlyReport.expenses)}
-                </div>
-              </div>
-            </div>
-          </div>
-        )
-      }
-
+      {showExtractModal && (
+        <StatementModal
+          key={profile?.family_id}
+          month={extractMonth} months={getExtractMonthOptions()} onMonth={setExtractMonth}
+          person={extractFilterUser} onPerson={setExtractFilterUser}
+          report={monthlyReport} users={activeUsers} accounts={reportAccounts}
+          kindOf={getStatementExpenseKind} isIncome={isIncomeTransaction}
+          descriptionOf={getDisplayDescription} dateLabel={dateLabel} money={money}
+          language={language} onSave={saveCash} onShare={handleShareWhatsApp}
+          onClose={() => setShowExtractModal(false)}
+          onDetails={owner => {
+            setShowExtractModal(false)
+            setSelectedMonthDetail({ monthKey: extractMonth, selectedUserId: owner })
+            setCurrentView('budgetDetail')
+          }}
+        />
+      )}
 
       <PortfolioModal
         isOpen={showPortfolioModal}
