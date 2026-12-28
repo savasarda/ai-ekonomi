@@ -1,3 +1,4 @@
+import PeriodOverview from './components/PeriodOverview'
 import { getMonthlyBudget, getReportAccountId, isIncomeTransaction } from '../supabase/functions/_shared/monthlyBudget.js'
 import CashAdjustment from './components/CashAdjustment'
 import InstallmentRefundModal from './components/Modals/InstallmentRefundModal'
@@ -19,7 +20,7 @@ import SettingsModal from './components/Modals/SettingsModal'
 
 import { moneyTips } from './data/moneyTips'
 import { requestNotificationPermission } from './lib/firebase'
-import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, ChevronRight, UserRound, ShoppingBag, Repeat, X, Settings, Eye, EyeOff, Home, History, Undo2, CalendarDays } from 'lucide-react'
+import { Sun, Moon, Bell, BarChart3, Gauge, Calendar, CreditCard, Users, Trash2, Edit2, Receipt, Coins, Briefcase, Wallet, Lightbulb, MessageSquare, Plus, ArrowLeft, ArrowRight, Lock, AlertTriangle, CheckCircle, Loader2, Share2, Printer, Menu, ChevronDown, ChevronUp, ShoppingBag, Repeat, X, Settings, Eye, EyeOff, Home, History, Undo2, CalendarDays } from 'lucide-react'
 
 import WelcomeScreen from './components/WelcomeScreen'
 import NeedsList from './components/NeedsList'
@@ -139,8 +140,7 @@ function App() {
 
   const [limitModalUser, setLimitModalUser] = useState(null)
 
-  const [showFutureDebtsModal, setShowFutureDebtsModal] = useState(false)
-  const [expandedPeriod, setExpandedPeriod] = useState()
+  const [selectedPeriod, setSelectedPeriod] = useState(null)
   const [selectedMonthDetail, setSelectedMonthDetail] = useState(null) // { monthKey, selectedUserId }
   const [expandedInstallmentId, setExpandedInstallmentId] = useState(null)
   const [showCardsModal, setShowCardsModal] = useState(false)
@@ -435,31 +435,6 @@ function App() {
   const scrollContainerRef = useRef(null)
   const budgetDetailScrollRef = useRef(null)
   const futureDebtsListRef = useRef(null)
-  const currentMonthRef = useRef(null)
-  const futureDebtsScrollTimeoutRef = useRef(null)
-
-  // Auto-scroll to current month in Future Debts Modal and Budget Detail List
-  useEffect(() => {
-    const isShowingList = (showFutureDebtsModal || (currentView === 'budgetDetail' && !selectedMonthDetail));
-
-    if (isShowingList) {
-      if (futureDebtsScrollTimeoutRef.current) {
-        clearTimeout(futureDebtsScrollTimeoutRef.current)
-      }
-
-      futureDebtsScrollTimeoutRef.current = setTimeout(() => {
-        if (currentMonthRef.current) {
-          currentMonthRef.current.scrollIntoView({ behavior: 'auto', block: 'center' })
-        }
-      }, 0)
-    }
-    return () => {
-      if (futureDebtsScrollTimeoutRef.current) {
-        clearTimeout(futureDebtsScrollTimeoutRef.current)
-      }
-    }
-  }, [showFutureDebtsModal, currentView, selectedMonthDetail])
-
   useEffect(() => {
     if (currentView === 'budgetDetail' && selectedMonthDetail && budgetDetailScrollRef.current) {
       budgetDetailScrollRef.current.scrollTo({ top: 0, behavior: 'auto' })
@@ -732,7 +707,7 @@ function App() {
   const closeBudgetDetail = () => {
     if (!selectedMonthDetail?.fromPeriodSummary) {
       setCurrentView('economy');
-      setExpandedPeriod(undefined);
+      setSelectedPeriod(null);
     }
     setSelectedMonthDetail(null);
   }
@@ -1162,26 +1137,6 @@ function App() {
 
 
 
-
-  const getMonthlyBreakdown = () => {
-    const groups = {}
-    const activeAccountIds = new Set(reportAccounts.map(account => account.id))
-    activeTransactions.forEach(t => {
-      // Keep period totals in the same account scope as Cash Flow. Transactions
-      // belonging to a deactivated card remain in history, but must not inflate
-      // the current period's spending total.
-      if (t.status === 1 && activeAccountIds.has(t.accountId) && isExpenseTransaction(t)) {
-        const monthKey = t.date.slice(0, 7)
-        if (!groups[monthKey]) groups[monthKey] = 0
-        groups[monthKey] += t.amount
-      }
-    })
-    return Object.entries(groups)
-      .map(([date, total]) => ({ date, total }))
-      .sort((a, b) => b.date.localeCompare(a.date))
-  }
-
-  const monthlyBreakdown = getMonthlyBreakdown()
 
   const getIstanbulToday = () => {
     const parts = new Intl.DateTimeFormat('en-CA', {
@@ -3392,16 +3347,16 @@ function App() {
 
   // Render Budget Detail View
   if (currentView === 'budgetDetail') {
-    const totalLimit = Object.values(userLimits).reduce((sum, limit) => sum + limit, 0);
+    const totalLimit = Object.values(userLimits).reduce((sum, limit) => sum + Number(limit), 0);
 
     return (
       <div
-        className="fixed inset-0 bg-[#f0f2fb] dark:bg-slate-950 z-[100] flex flex-col animate-in slide-in-from-right duration-300"
-        onTouchStart={refundPurchase ? undefined : handleTouchStart}
-        onTouchMove={refundPurchase ? undefined : handleTouchMove}
-        onTouchEnd={refundPurchase ? undefined : handleTouchEnd}
+        className="fixed inset-0 bg-[#f3faf9] dark:bg-[#111b2e] z-[100] flex flex-col animate-in slide-in-from-right duration-300"
+        onTouchStart={refundPurchase || !selectedMonthDetail ? undefined : handleTouchStart}
+        onTouchMove={refundPurchase || !selectedMonthDetail ? undefined : handleTouchMove}
+        onTouchEnd={refundPurchase || !selectedMonthDetail ? undefined : handleTouchEnd}
       >
-        <header className="px-4 md:px-8 pt-[calc(1rem+var(--safe-area-inset-top))] pb-4 flex items-center justify-between bg-[#f0f2fb] dark:bg-slate-950 border-b border-gray-100 dark:border-slate-800 backdrop-blur-md sticky top-0 z-20 transition-colors">
+        <header className="px-4 md:px-8 pt-[calc(1rem+var(--safe-area-inset-top))] pb-4 flex items-center justify-between bg-[#f3faf9] dark:bg-[#111b2e] border-b border-gray-100 dark:border-slate-800 backdrop-blur-md sticky top-0 z-20 transition-colors">
           <div className="flex items-center gap-4">
             <button
               onClick={closeBudgetDetail}
@@ -3415,7 +3370,7 @@ function App() {
                 {selectedMonthDetail ? t.transactionDetails : t.periodSummary}
               </h3>
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                {selectedMonthDetail ? t.personExpenses : t.monthlyHistory}
+                {selectedMonthDetail ? t.personExpenses : dateLabel(new Date((selectedPeriod || currentMonth) + '-01T12:00:00'), { month: 'long', year: 'numeric' })}
               </p>
             </div>
           </div>
@@ -3424,144 +3379,25 @@ function App() {
 
         <div ref={budgetDetailScrollRef} className={`flex-1 overflow-y-auto custom-scrollbar ${selectedMonthDetail ? 'p-6 space-y-4' : 'px-3 pt-4 pb-[calc(1rem+var(--safe-area-inset-bottom))] sm:px-6'}`}>
           {!selectedMonthDetail ? (
-            <div className="mx-auto max-w-2xl space-y-3">
-              {[...monthlyBreakdown]
-                .sort((a, b) => b.date.localeCompare(a.date))
-                .map(item => {
-                  const monthName = dateLabel(new Date(item.date + '-01'), { month: 'long', year: 'numeric' });
-                  const isCurrent = item.date === currentMonth;
-                  const isFuture = item.date > currentMonth;
-                  const isExpanded = item.date === (expandedPeriod === undefined ? currentMonth : expandedPeriod);
-                  const isOverLimit = item.total > totalLimit;
-                  const usedPercent = totalLimit > 0 ? Math.max(0, (item.total / totalLimit) * 100) : 0;
-                  const limitLabel = totalLimit > 0
-                    ? t.periodLimitUsed.replace('{percent}', new Intl.NumberFormat(language, {
-                      style: 'percent',
-                      maximumFractionDigits: 0,
-                    }).format(usedPercent / 100))
-                    : t.periodNoLimit;
-
-                  const progress = (
-                    <span className={`mt-2.5 flex items-center gap-2 ${isExpanded ? 'mb-4 sm:gap-3' : ''}`}>
-                      <span className={`h-1.5 flex-1 overflow-hidden rounded-full ${isExpanded ? 'bg-white/25' : 'bg-indigo-100 dark:bg-slate-800'}`} aria-hidden="true">
-                        <span
-                          className={`block h-full rounded-full ${isOverLimit ? 'bg-rose-400' : isExpanded ? 'bg-white' : 'bg-indigo-600'}`}
-                          style={{ width: `${Math.min(usedPercent, 100)}%` }}
-                        />
-                      </span>
-                      <span className={isExpanded ? 'text-xs font-medium text-indigo-100' : 'sr-only'}>
-                        {limitLabel}
-                      </span>
-                    </span>
-                  );
-                  const warning = isOverLimit && (
-                      <span className={`mt-2 flex items-center gap-1.5 text-xs font-bold ${isExpanded ? 'text-rose-200' : 'text-rose-700 dark:text-rose-300'}`}>
-                        <AlertTriangle size={14} aria-hidden="true" />
-                      {isFuture ? t.periodProjectedOverLimit : t.periodOverLimit}
-                    </span>
-                  );
-
-                  return (
-                    <div
-                      key={item.date}
-                      ref={isExpanded || (expandedPeriod === null && isCurrent) ? currentMonthRef : null}
-                      className={`overflow-hidden rounded-2xl border shadow-sm ${
-                        isExpanded
-                          ? 'border-indigo-800 bg-gradient-to-br from-indigo-800 to-indigo-950 text-white'
-                          : 'border-indigo-100 bg-white text-slate-950 hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900 dark:text-white'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        aria-expanded={isExpanded}
-                        aria-controls={`period-summary-${item.date}`}
-                        onClick={() => setExpandedPeriod(isExpanded ? null : item.date)}
-                        className={`block w-full text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-400 ${
-                          isExpanded ? 'px-4 pt-4 sm:px-5 sm:pt-5' : 'p-3 sm:p-4'
-                        }`}
-                      >
-                        <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                          <span className="flex flex-wrap items-center gap-2">
-                            <span className={`font-extrabold capitalize ${isExpanded ? 'text-xl sm:text-2xl' : 'text-sm sm:text-base'}`}>
-                              {monthName}
-                            </span>
-                            {(isCurrent || isFuture) && (
-                              <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${
-                                isExpanded ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200'
-                              }`}>
-                                {isCurrent ? t.currentMonth : t.future}
-                              </span>
-                            )}
-                          </span>
-                          <span className="ml-auto flex items-center gap-1.5 font-extrabold tabular-nums sm:gap-2">
-                            {!isExpanded && <span className="whitespace-nowrap text-sm sm:text-base">{money(item.total)}</span>}
-                            {isExpanded ? <ChevronUp size={17} aria-hidden="true" /> : <ChevronDown size={17} aria-hidden="true" />}
-                          </span>
-                        </span>
-                        {!isExpanded && progress}
-                        {!isExpanded && warning}
-                      </button>
-
-                      <div id={`period-summary-${item.date}`} hidden={!isExpanded}>
-                        {isExpanded && (
-                          <div className="px-4 pb-4 sm:px-5 sm:pb-5">
-                            <span className="mt-3 block">
-                              <span className="block text-sm text-indigo-100">{t.periodTotalSpending}</span>
-                              <span className="block break-words text-3xl font-black tracking-tight tabular-nums sm:text-4xl">
-                                {money(item.total)}
-                              </span>
-                            </span>
-                            {progress}
-                            <span className="grid grid-cols-2 gap-2">
-                              {activeUsers.map(user => {
-                                const accountIds = new Set(reportAccounts.filter(account => account.userId === user.id).map(account => account.id));
-                                const userMonthTotal = activeTransactions
-                                  .filter(transaction => transaction.status === 1 && transaction.date.startsWith(item.date) && accountIds.has(transaction.accountId))
-                                  .filter(isExpenseTransaction)
-                                  .reduce((sum, transaction) => sum + transaction.amount, 0);
-
-                                if (userMonthTotal === 0) return null;
-
-                                return (
-                                  <span key={user.id} className="min-w-0 rounded-xl bg-white/15 px-2.5 py-2 sm:px-3">
-                                    <span className="flex items-center gap-1.5 text-xs font-semibold text-indigo-100">
-                                      <UserRound size={14} aria-hidden="true" className="shrink-0" />
-                                      <span className="truncate">{user.name}</span>
-                                    </span>
-                                    <span className="mt-0.5 block break-words text-sm font-extrabold tabular-nums sm:text-base">
-                                      {money(userMonthTotal)}
-                                    </span>
-                                  </span>
-                                );
-                              })}
-                            </span>
-                            {warning}
-                            <button
-                              type="button"
-                              onClick={() => setSelectedMonthDetail({
-                                monthKey: item.date,
-                                selectedUserId: activeUsers[0]?.id,
-                                fromPeriodSummary: true,
-                              })}
-                              className="mt-3 flex w-full items-center justify-between gap-2 border-t border-white/25 pt-3 text-left text-sm font-bold focus-visible:outline-2 focus-visible:outline-indigo-300"
-                            >
-                              {t.transactionDetails}
-                              <ChevronRight size={18} aria-hidden="true" className="shrink-0" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              {monthlyBreakdown.length === 0 && (
-                <div className="text-center py-20 text-gray-400">
-                  <div className="text-6xl mb-4 opacity-50">📊</div>
-                  <p className="font-bold">Henüz işlem yok</p>
-                  <p className="text-sm mt-1">İşlem ekledikçe dönem özetleri burada görünecek</p>
-                </div>
-              )}
-            </div>
+            <PeriodOverview
+              transactions={activeTransactions}
+              accounts={reportAccounts}
+              users={activeUsers}
+              isExpense={isExpenseTransaction}
+              limit={totalLimit}
+              currentMonth={currentMonth}
+              month={selectedPeriod || currentMonth}
+              onMonthChange={setSelectedPeriod}
+              onDetails={userId => setSelectedMonthDetail({
+                monthKey: selectedPeriod || currentMonth,
+                selectedUserId: userId,
+                fromPeriodSummary: true,
+              })}
+              money={money}
+              dateLabel={dateLabel}
+              language={language}
+              t={t}
+            />
           ) : (
             // Transaction Detail View
             <>
@@ -4285,7 +4121,7 @@ function App() {
                     } else {
                       switch (itemId) {
                         case 'limit': setLimitModalUser(activeUsers[0]?.id); setShowLimitModal(true); break;
-                        case 'future': setSelectedMonthDetail(null); setCurrentView('budgetDetail'); break;
+                        case 'future': setSelectedPeriod(null); setSelectedMonthDetail(null); setCurrentView('budgetDetail'); break;
                         case 'cashflow': setCurrentView('cashflow'); break;
                         case 'paymentCalendar': setCurrentView('paymentCalendar'); break;
                         case 'cards': setShowCardsModal(true); break;
