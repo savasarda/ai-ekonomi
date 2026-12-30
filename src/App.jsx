@@ -1,3 +1,4 @@
+import { monthOffset } from './lib/monthOffset'
 import { createFamilySync } from './lib/saveChanges'
 import PeriodOverview from './components/PeriodOverview'
 import StatementModal from './components/StatementModal'
@@ -1755,16 +1756,19 @@ function App() {
       .filter(transaction => transaction.date?.startsWith(extractMonth))
       .filter(transaction => extractFilterUser === null || activeAccounts.find(account => account.id === transaction.accountId)?.userId === extractFilterUser)
 
-    const monthExpenseTransactions = activeTransactions
-      .filter(t => {
-        const matchesUser = extractFilterUser === null || reportAccounts.find(a => a.id === t.accountId)?.userId === extractFilterUser;
-        const isMevcutAy = t.date.startsWith(extractMonth);
-        const isStatus1 = t.status === 1;
-        return matchesUser && isMevcutAy && isStatus1 && isExpenseTransaction(t);
-      })
+    const accountIds = getCashFlowAccountIds(extractFilterUser ?? 'all')
+    const previousMonth = monthOffset(extractMonth, -1)
+    let previousExpenses = null
+    const monthExpenseTransactions = activeTransactions.filter(item => {
+      if (item.status !== 1 || !isExpenseTransaction(item)) return false
+      if (extractFilterUser !== null && !accountIds.has(item.accountId)) return false
+      if (item.date.startsWith(previousMonth)) previousExpenses = (previousExpenses ?? 0) + item.amount
+      return item.date.startsWith(extractMonth)
+    })
 
-    return [...monthExpenseTransactions, ...monthIncomeTransactions, ...oneTimeIncomeTransactions]
+    const transactions = [...monthExpenseTransactions, ...monthIncomeTransactions, ...oneTimeIncomeTransactions]
       .sort((a, b) => new Date(b.date) - new Date(a.date));
+    return { transactions, previousExpenses }
   }
 
   const getExtractMonthOptions = () => {
@@ -1780,7 +1784,7 @@ function App() {
   }
 
   const getMonthlyReport = () => {
-    const transactions = getExtractTransactions()
+    const { transactions, previousExpenses } = getExtractTransactions()
     const income = transactions.filter(isIncomeTransaction).reduce((sum, item) => sum + item.amount, 0)
     const expenses = transactions.filter(isExpenseTransaction).reduce((sum, item) => sum + item.amount, 0)
     const recurringExpenses = transactions
@@ -1802,7 +1806,7 @@ function App() {
       .filter(item => item.total > 0)
       .sort((a, b) => b.total - a.total)
 
-      return { transactions, income, expenses, recurringExpenses, net, userBreakdown }
+      return { transactions, income, expenses, recurringExpenses, net, userBreakdown, previousExpenses }
   }
 
   const monthlyReport = showExtractModal ? getMonthlyReport() : null
@@ -3325,7 +3329,9 @@ function App() {
                 {selectedMonthDetail ? t.transactionDetails : t.periodSummary}
               </h3>
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                {selectedMonthDetail ? t.personExpenses : dateLabel(new Date((selectedPeriod || currentMonth) + '-01T12:00:00'), { month: 'long', year: 'numeric' })}
+                {selectedMonthDetail
+                  ? dateLabel(new Date(selectedMonthDetail.monthKey + '-01T12:00:00'), { month: 'long', year: 'numeric' })
+                  : (language === 'en' ? 'Monthly spending' : 'Aylık harcamalar')}
               </p>
             </div>
           </div>
@@ -3339,21 +3345,15 @@ function App() {
               accounts={reportAccounts}
               users={activeUsers}
               isExpense={isExpenseTransaction}
-              recurringIncome={getEffectiveIncomeTransactionsForMonth(selectedPeriod || currentMonth)
-                .reduce((sum, item) => sum + item.amount, 0)}
-              isOneTimeIncome={isOneTimeIncome}
               currentMonth={currentMonth}
               month={selectedPeriod || currentMonth}
-              onMonthChange={setSelectedPeriod}
-              onDetails={userId => setSelectedMonthDetail({
-                monthKey: selectedPeriod || currentMonth,
-                selectedUserId: userId,
-                fromPeriodSummary: true,
-              })}
+              onDetails={(monthKey, selectedUserId) => {
+                setSelectedPeriod(monthKey)
+                setSelectedMonthDetail({ monthKey, selectedUserId, fromPeriodSummary: true })
+              }}
               money={money}
               dateLabel={dateLabel}
               language={language}
-              t={t}
             />
           ) : (
             // Transaction Detail View

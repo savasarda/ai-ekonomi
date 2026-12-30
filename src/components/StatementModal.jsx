@@ -73,6 +73,11 @@ export default function StatementModal({
   const visible = expenses.filter(row => filter === 'all' || row.group === filter)
   const visibleTotal = visible.reduce((sum, row) => sum + row.item.amount, 0)
   const percent = new Intl.NumberFormat(english ? 'en' : 'tr', { style: 'percent', maximumFractionDigits: 1 })
+  const difference = report.previousExpenses == null || !expenses.length ? null
+    : (Math.round(report.expenses * 100) - Math.round(report.previousExpenses * 100)) / 100
+  const savingsRate = report.income > 0 && new Intl.NumberFormat(english ? 'en' : 'tr', {
+    style: 'percent', maximumFractionDigits: 2,
+  }).format(Math.abs(report.net) / report.income)
   const ownerById = new Map(users.map(user => [user.id, user]))
   const accountById = new Map(accounts.map(account => [account.id, account]))
   const row = ({ item, kind, group }) => {
@@ -149,12 +154,23 @@ export default function StatementModal({
       <div className="st-print">AIEkonomi · {monthName} · {ownerById.get(person)?.name || labels.all}</div>
       <div className="st-body" key={[month, person].join(':')}>
         <section className="st-summary" aria-live="polite">
-          <small>{labels.net}</small>
+          <small>{report.income <= 0 ? labels.net : report.net < 0
+            ? (english ? 'Shortfall' : 'Gelir açığı') : (english ? 'Money left' : 'Kalan para')}</small>
           <strong data-negative={report.net < 0}>{money(report.net)}</strong>
+          {savingsRate && <small>{english
+            ? (report.net < 0 ? 'Shortfall' : 'Savings') + ' · ' + savingsRate + ' of income'
+            : (report.net < 0 ? 'Açık' : 'Tasarruf') + ' oranı · ' + savingsRate}</small>}
           <div className="st-pair">
             <div><small>{labels.income}</small><b>{money(report.income)}</b></div>
             <div><small>{labels.expenses}</small><b>{money(report.expenses)}</b></div>
           </div>
+          {difference !== null && <small className="block mt-3">
+            {english ? 'Spending vs. previous month' : 'Önceki aya göre harcama'} · <b data-negative={difference > 0}>
+              {difference === 0 ? (english ? 'Unchanged' : 'Aynı')
+                : money(Math.abs(difference)) + (difference > 0
+                  ? (english ? ' more' : ' fazla') : (english ? ' less' : ' az'))}
+            </b>
+          </small>}
         </section>
         {gross > 0 && <section className="st-chart">
           <div className="st-line">
