@@ -1,7 +1,7 @@
 import { translations } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight, ChevronDown, Share2, Printer, X, CreditCard, Repeat, Receipt, Wallet, ShoppingBag, Undo2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ChevronDown, Share2, Printer, ArrowLeft, CreditCard, Repeat, Receipt, Wallet, ShoppingBag, Undo2 } from 'lucide-react'
 import { installmentSuffix } from '../lib/installmentRefund'
 import { monthOffset } from '../lib/monthOffset'
 import CashAdjustment from './CashAdjustment'
@@ -73,9 +73,6 @@ export default function StatementModal({
   const visible = expenses.filter(row => filter === 'all' || row.group === filter)
   const visibleTotal = visible.reduce((sum, row) => sum + row.item.amount, 0)
   const percent = new Intl.NumberFormat(english ? 'en' : 'tr', { style: 'percent', maximumFractionDigits: 1 })
-  const savingsRate = report.income > 0 && new Intl.NumberFormat(english ? 'en' : 'tr', {
-    style: 'percent', maximumFractionDigits: 2,
-  }).format(Math.abs(report.net) / report.income)
   const ownerById = new Map(users.map(user => [user.id, user]))
   const accountById = new Map(accounts.map(account => [account.id, account]))
   const row = ({ item, kind, group }) => {
@@ -110,11 +107,16 @@ export default function StatementModal({
       }}>
       <header className="st-header">
         <div className="st-line">
-          <h2 id="statement-title">{labels.title}</h2>
+          <div className="flex items-center gap-4">
+            <button type="button" aria-label={english ? 'Back' : 'Geri'} onClick={onClose}
+              className="w-10 h-10 bg-white dark:bg-slate-800 shadow-sm rounded-xl flex items-center justify-center border border-gray-100 dark:border-slate-700 text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all active:scale-95">
+              <ArrowLeft size={20} strokeWidth={2.5} />
+            </button>
+            <h2 id="statement-title">{labels.title}</h2>
+          </div>
           <div className="st-actions">
             <button type="button" aria-label={labels.share} onClick={onShare}><Share2 size={18} /></button>
             <button type="button" aria-label={labels.print} onClick={() => window.print()}><Printer size={18} /></button>
-            <button type="button" aria-label={labels.close} onClick={onClose}><X size={20} /></button>
           </div>
         </div>
         <nav aria-label={labels.period}>
@@ -151,32 +153,23 @@ export default function StatementModal({
       </header>
       <div className="st-print">AIEkonomi · {monthName} · {ownerById.get(person)?.name || labels.all}</div>
       <div className="st-body" key={[month, person].join(':')}>
-        <section className="st-summary" aria-live="polite">
-          <small>{report.income <= 0 ? labels.net : report.net < 0
-            ? (english ? 'Shortfall' : 'Gelir açığı') : (english ? 'Money left' : 'Kalan para')}</small>
-          <strong data-negative={report.net < 0}>{money(report.net)}</strong>
-          {savingsRate && <small>{english
-            ? (report.net < 0 ? 'Shortfall' : 'Savings') + ' · ' + savingsRate + ' of income'
-            : (report.net < 0 ? 'Açık' : 'Tasarruf') + ' oranı · ' + savingsRate}</small>}
-          <div className="st-pair">
-            <div><small>{labels.income}</small><b>{money(report.income)}</b></div>
-            <div><small>{labels.expenses}</small><b>{money(report.expenses)}</b></div>
-          </div>
-        </section>
-        {gross > 0 && <section className="st-chart">
+        <section className="st-chart" aria-live="polite">
           <div className="st-line">
-            <b>{refunds ? labels.beforeRefunds : labels.breakdown}</b>
-            {report.income > 0 && <span>{labels.ratio} {percent.format(report.expenses / report.income)}</span>}
+            <b>{labels.breakdown}</b>
+            {refunds > 0 && gross > 0 && <span>{labels.beforeRefunds}</span>}
           </div>
-          <div className="st-bar" aria-hidden="true">
-            {groups.map(group => distribution[group] > 0 &&
-              <i key={group} data-group={group} style={{ flexGrow: distribution[group] / gross * 100 }} />)}
-          </div>
-          <div className="st-legend">
-            {groups.map(group => distribution[group] > 0 &&
-              <span key={group} data-group={group}>{labels[group]} {percent.format(distribution[group] / gross)}</span>)}
-          </div>
-        </section>}
+          {gross === 0 && <p className="mt-2">{english ? 'No expenses to show' : 'Dağılım için gider kaydı yok'}</p>}
+          {gross > 0 && <>
+            <div className="st-bar" aria-hidden="true">
+              {groups.map(group => distribution[group] > 0 &&
+                <i key={group} data-group={group} style={{ flexGrow: distribution[group] / gross * 100 }} />)}
+            </div>
+            <div className="st-legend">
+              {groups.map(group => distribution[group] > 0 &&
+                <span key={group} data-group={group}>{labels[group]} {percent.format(distribution[group] / gross)}</span>)}
+            </div>
+          </>}
+        </section>
         {refunds > 0 && <div className="st-line"><span>{labels.refunds}</span><b>{money(refunds)}</b></div>}
         {users.length > 0 && <CashAdjustment users={users} filter={person} report={report}
           money={money} onSave={onSave} onShowDetails={onDetails} english={english} />}

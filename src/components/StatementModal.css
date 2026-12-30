@@ -122,25 +122,8 @@
 .st-body { padding: 14px var(--gutter) max(24px, env(safe-area-inset-bottom)); }
 .st-body > * + * { margin-top: 18px; }
 .st-body small, .st-more, .st-empty { font-size: 13px; color: var(--muted); }
-.st-summary { background: var(--tile); border-radius: 18px; padding: 15px; }
-.st-summary strong {
-  display: block;
-  color: var(--accent);
-  font-size: clamp(26px, 8vw, 36px);
-  font-weight: 800;
-  letter-spacing: -.04em;
-}
-.st-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-.st-pair div + div { padding-left: 12px; border-left: 1px solid var(--line); }
-.st-pair b { display: block; font-size: clamp(14px, 4vw, 19px); }
-.st-pair div + div b, .st-summary [data-negative=true] { color: var(--cost); }
-.st-chart { font-size: 12px; color: var(--muted); }
+.st-chart { background: var(--tile); border-radius: 18px; padding: 15px; font-size: 12px; color: var(--muted); }
+.st-chart b { font-size: 15px; }
 .st-bar { gap: 3px; margin: 9px 0; }
 .st-bar i { height: 8px; border-radius: 5px; background: var(--segment); }
 .st-chart [data-group=installment] { --segment: #8468de; }
@@ -206,6 +189,6 @@
   .statement-sheet::backdrop, .st-header, .st-filters, .st-count, .st-empty,
   .st-row button > svg, .st-cash { display: none; }
   .st-print { font-weight: bold; font-size: 18px; }
-  .st-row, .st-summary { break-inside: avoid; }
+  .st-row, .st-chart { break-inside: avoid; }
   .st-body { padding: 0; }
 }
