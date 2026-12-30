@@ -3362,7 +3362,7 @@ function App() {
               users={activeUsers}
               isExpense={isExpenseTransaction}
               currentMonth={currentMonth}
-              month={selectedPeriod || currentMonth}
+              month={selectedPeriod}
               onDetails={(monthKey, selectedUserId) => {
                 setSelectedPeriod(monthKey)
                 setSelectedMonthDetail({ monthKey, selectedUserId, fromPeriodSummary: true })

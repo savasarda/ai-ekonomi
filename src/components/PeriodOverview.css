@@ -43,10 +43,17 @@
   font-size: clamp(13px, 4cqi, 17px);
   font-weight: 500;
 }
-.period-view button + button { border-top: 1px solid var(--line); }
-.period-view button:first-child { border-radius: 18px 18px 0 0; }
-.period-view button:last-child { border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; }
-.period-view button:enabled:hover { background: var(--tile); }
+.period-month + .period-month, .period-owners button + button { border-top: 1px solid var(--line); }
+.period-month:first-child > button { border-radius: 18px 18px 0 0; }
+.period-month:last-child > :last-child { border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; }
+.period-month > button[aria-expanded=true] svg { transform: rotate(180deg); }
+.period-owners { background: var(--tile); padding: 0 4cqi; }
+.period-owners button { padding: 13px 1cqi; }
+.period-owners button b { font-size: clamp(13px, 4cqi, 17px); }
+@media (hover: hover) and (pointer: fine) {
+  .period-month > button:enabled:hover { background: var(--tile); }
+  .period-owners button:hover { color: var(--accent); }
+}
 .period-view button[aria-current=date] {
   background: var(--selected);
   color: var(--selected-text);
