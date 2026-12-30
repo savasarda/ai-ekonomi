@@ -51,7 +51,7 @@
   }
   @media (max-width: 639px) {
     .statement-sheet { height: 100dvh; border-radius: 0; }
-    .st-header { padding-top: max(8px, env(safe-area-inset-top)); }
+    .st-header { padding-top: calc(1rem + env(safe-area-inset-top, 0px)); }
   }
   .st-print, .st-row[data-filtered=true], .st-more[data-open=false] { display: none; }
 }
