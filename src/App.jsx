@@ -3339,7 +3339,9 @@ function App() {
               accounts={reportAccounts}
               users={activeUsers}
               isExpense={isExpenseTransaction}
-              limit={totalLimit}
+              recurringIncome={getEffectiveIncomeTransactionsForMonth(selectedPeriod || currentMonth)
+                .reduce((sum, item) => sum + item.amount, 0)}
+              isOneTimeIncome={isOneTimeIncome}
               currentMonth={currentMonth}
               month={selectedPeriod || currentMonth}
               onMonthChange={setSelectedPeriod}

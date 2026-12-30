@@ -4,7 +4,7 @@ import './PeriodOverview.css'
 import { monthOffset } from '../lib/monthOffset'
 
 export default function PeriodOverview({
-  transactions, accounts, users, isExpense, limit, currentMonth, month,
+  transactions, accounts, users, isExpense, recurringIncome, isOneTimeIncome, currentMonth, month,
   onMonthChange, onDetails, money, dateLabel, language, t,
 }) {
   const start = useRef(null)
@@ -12,9 +12,14 @@ export default function PeriodOverview({
   const owners = new Map(accounts.map(account => [account.id, account.userId]))
   const totals = new Map()
   const byPerson = new Map()
+  let income = recurringIncome
   let count = 0
   for (const item of transactions) {
-    if (item.status !== 1 || !owners.has(item.accountId) || !isExpense(item)) continue
+    if (item.status !== 1 || !owners.has(item.accountId)) continue
+    if (!isExpense(item)) {
+      if (item.date.startsWith(month) && isOneTimeIncome(item)) income += item.amount
+      continue
+    }
     const key = item.date.slice(0, 7)
     totals.set(key, (totals.get(key) ?? 0) + item.amount)
     if (key === month) {
@@ -27,10 +32,13 @@ export default function PeriodOverview({
   const previous = monthOffset(month, -1)
   const next = monthOffset(month, 1)
   const total = totals.get(month) ?? 0
-  const remaining = limit - total
-  const exceeded = limit > 0 && remaining < 0
-  const percentage = limit > 0 ? Math.max(0, total / limit) : 0
-  const percentLabel = new Intl.NumberFormat(english ? 'en' : 'tr', { style: 'percent' }).format(percentage)
+  const remaining = (Math.round(income * 100) - Math.round(total * 100)) / 100
+  const exceeded = remaining < 0
+  const percentage = income > 0 ? Math.abs(remaining) / income : 0
+  const percentLabel = new Intl.NumberFormat(english ? 'en' : 'tr', {
+    style: 'percent', maximumFractionDigits: 2,
+  }).format(percentage)
+  const ratioLabel = exceeded ? (english ? 'Shortfall' : 'Açık') : (english ? 'Savings' : 'Tasarruf')
   const change = Math.round(total * 100) - Math.round((totals.get(previous) ?? 0) * 100)
   const people = users.filter(user => byPerson.has(user.id))
   const name = key => dateLabel(new Date(key + '-01T12:00:00'), {
@@ -70,21 +78,23 @@ export default function PeriodOverview({
       </nav>
 
       <div className="period-balance" aria-live="polite" data-exceeded={exceeded}>
-        {limit > 0 && (
+        {income > 0 && (
           <div className="period-ring" style={{ '--used': Math.min(percentage, 1) * 100 + '%' }}>
             <div>
               <b>{percentLabel}</b>
-              <small>{english ? 'Limit used' : 'Limit kullanımı'}</small>
+              <small>{ratioLabel}</small>
             </div>
           </div>
         )}
         <div className="min-w-0">
-          <small>{month > currentMonth ? t.future : name(month)} · {limit <= 0 ? t.periodNoLimit
-            : exceeded ? (english ? 'Over budget' : 'Limit aşımı')
-            : (english ? 'Remaining budget' : 'Kalan bütçe')}</small>
-          <strong>{money(limit > 0 ? Math.abs(remaining) : total)}</strong>
-          {limit > 0 && <small>{t.limit} · {money(limit)}</small>}
-          {exceeded && month > currentMonth && <p>{t.periodProjectedOverLimit}</p>}
+          <small>{month > currentMonth ? t.future : name(month)} · {income <= 0
+            ? (english ? 'Spending' : 'Harcama')
+            : exceeded ? (english ? 'Shortfall' : 'Gelir açığı')
+            : (english ? 'Money left' : 'Kalan para')}</small>
+          <strong>{money(income > 0 ? Math.abs(remaining) : total)}</strong>
+          <small>{income > 0
+            ? (english ? 'Total income' : 'Toplam gelir') + ' · ' + money(income)
+            : (english ? 'No income recorded' : 'Gelir kaydı yok')}</small>
         </div>
       </div>
 

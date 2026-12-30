@@ -85,7 +85,7 @@
   border-radius: 50%;
   text-align: center;
 }
-.period-ring b { font-size: clamp(18px, 6cqi, 30px); line-height: 1.2; }
+.period-ring b { font-size: clamp(12px, 4.8cqi, 25px); line-height: 1.2; }
 .period-ring small { font-size: clamp(10px, 2.8cqi, 13px); }
 .period-balance strong {
   display: block;
