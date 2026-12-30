@@ -73,8 +73,6 @@ export default function StatementModal({
   const visible = expenses.filter(row => filter === 'all' || row.group === filter)
   const visibleTotal = visible.reduce((sum, row) => sum + row.item.amount, 0)
   const percent = new Intl.NumberFormat(english ? 'en' : 'tr', { style: 'percent', maximumFractionDigits: 1 })
-  const difference = report.previousExpenses == null || !expenses.length ? null
-    : (Math.round(report.expenses * 100) - Math.round(report.previousExpenses * 100)) / 100
   const savingsRate = report.income > 0 && new Intl.NumberFormat(english ? 'en' : 'tr', {
     style: 'percent', maximumFractionDigits: 2,
   }).format(Math.abs(report.net) / report.income)
@@ -164,13 +162,6 @@ export default function StatementModal({
             <div><small>{labels.income}</small><b>{money(report.income)}</b></div>
             <div><small>{labels.expenses}</small><b>{money(report.expenses)}</b></div>
           </div>
-          {difference !== null && <small className="block mt-3">
-            {english ? 'Spending vs. previous month' : 'Önceki aya göre harcama'} · <b data-negative={difference > 0}>
-              {difference === 0 ? (english ? 'Unchanged' : 'Aynı')
-                : money(Math.abs(difference)) + (difference > 0
-                  ? (english ? ' more' : ' fazla') : (english ? ' less' : ' az'))}
-            </b>
-          </small>}
         </section>
         {gross > 0 && <section className="st-chart">
           <div className="st-line">

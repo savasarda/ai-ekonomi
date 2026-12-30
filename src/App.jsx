@@ -1757,18 +1757,14 @@ function App() {
       .filter(transaction => extractFilterUser === null || activeAccounts.find(account => account.id === transaction.accountId)?.userId === extractFilterUser)
 
     const accountIds = getCashFlowAccountIds(extractFilterUser ?? 'all')
-    const previousMonth = monthOffset(extractMonth, -1)
-    let previousExpenses = null
     const monthExpenseTransactions = activeTransactions.filter(item => {
       if (item.status !== 1 || !isExpenseTransaction(item)) return false
       if (extractFilterUser !== null && !accountIds.has(item.accountId)) return false
-      if (item.date.startsWith(previousMonth)) previousExpenses = (previousExpenses ?? 0) + item.amount
       return item.date.startsWith(extractMonth)
     })
 
-    const transactions = [...monthExpenseTransactions, ...monthIncomeTransactions, ...oneTimeIncomeTransactions]
+    return [...monthExpenseTransactions, ...monthIncomeTransactions, ...oneTimeIncomeTransactions]
       .sort((a, b) => new Date(b.date) - new Date(a.date));
-    return { transactions, previousExpenses }
   }
 
   const getExtractMonthOptions = () => {
@@ -1784,7 +1780,7 @@ function App() {
   }
 
   const getMonthlyReport = () => {
-    const { transactions, previousExpenses } = getExtractTransactions()
+    const transactions = getExtractTransactions()
     const income = transactions.filter(isIncomeTransaction).reduce((sum, item) => sum + item.amount, 0)
     const expenses = transactions.filter(isExpenseTransaction).reduce((sum, item) => sum + item.amount, 0)
     const recurringExpenses = transactions
@@ -1806,7 +1802,7 @@ function App() {
       .filter(item => item.total > 0)
       .sort((a, b) => b.total - a.total)
 
-      return { transactions, income, expenses, recurringExpenses, net, userBreakdown, previousExpenses }
+      return { transactions, income, expenses, recurringExpenses, net, userBreakdown }
   }
 
   const monthlyReport = showExtractModal ? getMonthlyReport() : null
@@ -3065,6 +3061,16 @@ function App() {
 
   if (currentView === 'cashflow') {
     const cashFlowSelectedRange = getSelectedCashFlow()
+    let spendingChange = null
+    if (cashFlowMode === 'month' && cashFlowSelectedRange.items.some(isExpenseTransaction)) {
+      const previousKey = monthOffset(formatDateKey(cashFlowSelectedRange.startDate).slice(0, 7), -1)
+      const previous = getCashFlowForRange(
+        parseDateKey(previousKey + '-01'), parseDateKey(getMonthEndKey(previousKey)), cashFlowUser
+      )
+      if (previous.items.some(isExpenseTransaction)) {
+        spendingChange = (Math.round(cashFlowSelectedRange.expenses * 100) - Math.round(previous.expenses * 100)) / 100
+      }
+    }
     const formatCurrencyCompact = (value) => money(value, { maximumFractionDigits: 0 })
 
     const formatCashFlowDate = (dateKey) => {
@@ -3249,6 +3255,16 @@ function App() {
                 <p className="font-black text-red-600 dark:text-red-300">{formatCurrencyCompact(cashFlowSelectedRange.expenses)}</p>
               </div>
             </div>
+            {spendingChange !== null && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-300">
+                <span>{language === 'en' ? 'Spending vs. previous month' : 'Önceki aya göre harcama'}</span>
+                <b className={spendingChange > 0 ? 'text-red-600 dark:text-red-300' : spendingChange < 0 ? 'text-green-700 dark:text-green-300' : ''}>
+                  {spendingChange === 0 ? (language === 'en' ? 'Unchanged' : 'Aynı')
+                    : money(Math.abs(spendingChange)) + (spendingChange > 0
+                      ? (language === 'en' ? ' more' : ' fazla') : (language === 'en' ? ' less' : ' az'))}
+                </b>
+              </div>
+            )}
           </section>
 
           <section className="space-y-4">
